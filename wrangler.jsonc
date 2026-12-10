@@ -7,7 +7,7 @@
     {
       "binding": "DB",
       "database_name": "pos-db",
-      "database_id": "replace-with-your-d1-database-id"
+      "database_id": "6f8996a0-62ca-49ae-b2e8-c96562f86846"
     }
   ],
   "r2_buckets": [
