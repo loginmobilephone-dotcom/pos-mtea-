@@ -9,9 +9,9 @@ export async function middleware(req: NextRequest) {
   // These are injected by Cloudflare Pages when using D1 bindings
   const env = (req as unknown as { env?: { DB?: unknown } }).env;
   if (env?.DB) {
-    // Dynamic import to avoid Edge Runtime issues
-    const { setD1Binding } = await import("@/lib/init-db");
-    setD1Binding(env.DB);
+    // Import from db-d1.ts which has no better-sqlite3 dependency
+    const { setD1Database } = await import("@/lib/db-d1");
+    setD1Database(env.DB as any);
   }
 
   // Public routes

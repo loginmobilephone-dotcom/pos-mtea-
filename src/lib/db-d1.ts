@@ -1,4 +1,4 @@
-import type { D1Database, D1PreparedStatement, D1Result } from "@cloudflare/workers-types";
+import type { D1Database } from "@cloudflare/workers-types";
 
 export interface D1Db {
   prepare: (sql: string) => D1PreparedStatementWrapper;
@@ -34,7 +34,7 @@ export function setD1Database(db: D1Database) {
   dbInstance = null;
 }
 
-function wrapStatement(stmt: D1PreparedStatement): D1PreparedStatementWrapper {
+function wrapStatement(stmt: any): D1PreparedStatementWrapper {
   return {
     bind: (...args: unknown[]) => {
       stmt.bind(...args);
