@@ -24,7 +24,7 @@ jobs:
           cache: "npm"
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --legacy-peer-deps
 
       - name: Build Next.js app
         run: npm run build
@@ -41,7 +41,7 @@ jobs:
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
           wranglerVersion: "3"
 
-  # Optional: Run database migrations after deploy
+  # Run database migrations after deploy
   migrate:
     name: Run D1 Migrations
     runs-on: ubuntu-latest
