@@ -1,6 +1,11 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import PageHeader from "@/components/ui/PageHeader";
+import Modal from "@/components/ui/Modal";
+import Loader from "@/components/ui/Loader";
+import EmptyState from "@/components/ui/EmptyState";
+import Badge from "@/components/ui/Badge";
 
 type Store = {
   id: string;
@@ -23,14 +28,12 @@ export default function StoresPage() {
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
   const [tagline, setTagline] = useState("");
-  const [ppnRate, setPpnRate] = useState("0.11");
+  const [ppnPct, setPpnPct] = useState("11");
+  const [saving, setSaving] = useState(false);
 
   const loadStores = useCallback(async () => {
     const res = await fetch("/api/stores");
-    if (res.ok) {
-      const data = await res.json();
-      setStores(data);
-    }
+    if (res.ok) setStores(await res.json());
     setLoading(false);
   }, []);
 
@@ -39,38 +42,48 @@ export default function StoresPage() {
     loadStores();
   }, [loadStores]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const body: Record<string, unknown> = {
-      name,
-      address,
-      phone,
-      tagline,
-      ppn_rate: parseFloat(ppnRate),
-    };
-
-    if (editing) {
-      await fetch(`/api/stores/${editing.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    } else {
-      await fetch("/api/stores", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    }
-
-    setFormOpen(false);
+  const openCreate = () => {
     setEditing(null);
     setName("");
     setAddress("");
     setPhone("");
     setTagline("");
-    setPpnRate("0.11");
-    await loadStores();
+    setPpnPct("11");
+    setFormOpen(true);
+  };
+
+  const openEdit = (s: Store) => {
+    setEditing(s);
+    setName(s.name);
+    setAddress(s.address || "");
+    setPhone(s.phone || "");
+    setTagline(s.tagline || "");
+    setPpnPct(String(Math.round((s.ppn_rate || 0.11) * 100)));
+    setFormOpen(true);
+  };
+
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    setSaving(true);
+    const body = JSON.stringify({
+      name,
+      address,
+      phone,
+      tagline,
+      ppn_rate: (parseFloat(ppnPct || "0") || 0) / 100,
+    });
+    try {
+      await fetch(editing ? `/api/stores/${editing.id}` : "/api/stores", {
+        method: editing ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+      });
+      setFormOpen(false);
+      setEditing(null);
+      await loadStores();
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleDelete = async (id: string) => {
@@ -80,196 +93,177 @@ export default function StoresPage() {
   };
 
   return (
-    <div className="min-h-screen bg-green-50 text-green-900">
-      <header className="bg-white border-b border-green-100 px-6 py-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-bold">Kelola Toko</h1>
-            <p className="text-sm text-green-500">
-              Kelola cabang dan lokasi toko M - Tea For Every Mood
-            </p>
-          </div>
+    <div className="mx-auto max-w-4xl animate-fade-in">
+      <PageHeader
+        icon="🏪"
+        title="Toko"
+        subtitle="Informasi toko, kontak, dan tarif pajak."
+        actions={
           <button
-            onClick={() => {
-              setEditing(null);
-              setName("");
-              setAddress("");
-              setPhone("");
-              setTagline("");
-              setPpnRate("0.11");
-              setFormOpen(true);
-            }}
-            className="bg-green-900 text-white px-4 py-2 rounded-lg font-medium hover:bg-green-800 flex items-center gap-2"
+            onClick={openCreate}
+            className="inline-flex items-center gap-2 rounded-xl bg-green-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-green-900/20 transition hover:bg-green-800"
           >
-            <span>+</span> Tambah Toko
+            <span className="text-base leading-none">+</span> Tambah Toko
           </button>
+        }
+      />
+
+      {loading ? (
+        <div className="rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+          <Loader label="Memuat data toko..." />
         </div>
-      </header>
+      ) : stores.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+          <EmptyState
+            icon="🏪"
+            title="Belum ada toko"
+            description="Tambahkan data toko untuk memulai."
+          />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {stores.map((s) => (
+            <div
+              key={s.id}
+              className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-green-900/5 text-lg ring-1 ring-green-900/10">
+                    🏪
+                  </span>
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">{s.name}</p>
+                    <p className="text-[11px] uppercase tracking-wide text-slate-400">
+                      {s.tagline || "—"}
+                    </p>
+                  </div>
+                </div>
+                <Badge variant={s.is_active ? "green" : "red"}>
+                  {s.is_active ? "Aktif" : "Nonaktif"}
+                </Badge>
+              </div>
 
-      <div className="p-6">
-        {loading ? (
-          <div className="text-center py-10">Memuat data toko...</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full bg-white rounded-xl border border-green-100">
-              <thead>
-                <tr className="bg-green-50 border-b border-green-100">
-                  <th className="px-4 py-3 text-left text-xs font-bold text-green-600 uppercase">
-                    Nama Toko
-                  </th>
-                  <th className="px-4 py-3 text-left text-xs font-bold text-green-600 uppercase">
-                    Alamat
-                  </th>
-                  <th className="px-4 py-3 text-left text-xs font-bold text-green-600 uppercase">
-                    Telepon
-                  </th>
-                  <th className="px-4 py-3 text-left text-xs font-bold text-green-600 uppercase">
-                    Tagline
-                  </th>
-                  <th className="px-4 py-3 text-left text-xs font-bold text-green-600 uppercase">
-                    PPN
-                  </th>
-                  <th className="px-4 py-3 text-left text-xs font-bold text-green-600 uppercase">
-                    Status
-                  </th>
-                  <th className="px-4 py-3 text-right text-xs font-bold text-green-600 uppercase">
-                    Aksi
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {stores.map((s) => (
-                  <tr key={s.id} className="border-b border-green-50 last:border-0">
-                    <td className="px-4 py-3">
-                      <span className="font-medium">{s.name}</span>
-                    </td>
-                    <td className="px-4 py-3">{s.address || "-"}</td>
-                    <td className="px-4 py-3">{s.phone || "-"}</td>
-                    <td className="px-4 py-3">{s.tagline || "-"}</td>
-                    <td className="px-4 py-3">{s.ppn_rate * 100}%</td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`px-2 py-1 rounded-full text-xs font-medium ${
-                          s.is_active
-                            ? "bg-green-100 text-green-700"
-                            : "bg-red-100 text-red-700"
-                        }`}
-                      >
-                        {s.is_active ? "Aktif" : "Nonaktif"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        onClick={() => {
-                          setEditing(s);
-                          setName(s.name);
-                          setAddress(s.address);
-                          setPhone(s.phone);
-                          setTagline(s.tagline);
-                          setPpnRate(String(s.ppn_rate));
-                          setFormOpen(true);
-                        }}
-                        className="text-green-700 hover:text-green-900 mr-3"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => handleDelete(s.id)}
-                        className="text-red-600 hover:text-red-800"
-                      >
-                        Hapus
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+              <dl className="mt-4 space-y-2 text-sm">
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-400">Alamat</dt>
+                  <dd className="text-right text-slate-700">
+                    {s.address || "—"}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-400">Telepon</dt>
+                  <dd className="text-right text-slate-700">{s.phone || "—"}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-400">PPN</dt>
+                  <dd className="text-right font-medium text-green-800">
+                    {Math.round((s.ppn_rate || 0) * 100)}%
+                  </dd>
+                </div>
+              </dl>
 
-      {formOpen && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
-            <h2 className="text-lg font-bold mb-4">
-              {editing ? "Edit Toko" : "Tambah Toko"}
-            </h2>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-1">
-                  Nama Toko
-                </label>
-                <input
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 border border-green-200 rounded-lg focus:ring-2 focus:ring-green-500 outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">
-                  Alamat
-                </label>
-                <input
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  className="w-full px-3 py-2 border border-green-200 rounded-lg focus:ring-2 focus:ring-green-500 outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">
-                  Telepon
-                </label>
-                <input
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="w-full px-3 py-2 border border-green-200 rounded-lg focus:ring-2 focus:ring-green-500 outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">
-                  Tagline
-                </label>
-                <input
-                  value={tagline}
-                  onChange={(e) => setTagline(e.target.value)}
-                  className="w-full px-3 py-2 border border-green-200 rounded-lg focus:ring-2 focus:ring-green-500 outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">
-                  Tarif PPN (%)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={ppnRate}
-                  onChange={(e) => setPpnRate(e.target.value)}
-                  className="w-full px-3 py-2 border border-green-200 rounded-lg focus:ring-2 focus:ring-green-500 outline-none"
-                />
-              </div>
-              <div className="flex justify-end gap-3 pt-4">
+              <div className="mt-4 flex gap-2 border-t border-slate-100 pt-3">
                 <button
-                  type="button"
-                  onClick={() => {
-                    setFormOpen(false);
-                    setEditing(null);
-                  }}
-                  className="px-4 py-2 border border-green-200 rounded-lg text-green-700 hover:bg-green-50"
+                  onClick={() => openEdit(s)}
+                  className="flex-1 rounded-lg border border-slate-200 py-1.5 text-xs font-medium text-green-800 transition hover:bg-green-50"
                 >
-                  Batal
+                  Edit
                 </button>
                 <button
-                  type="submit"
-                  className="bg-green-900 text-white px-4 py-2 rounded-lg font-medium hover:bg-green-800"
+                  onClick={() => handleDelete(s.id)}
+                  className="flex-1 rounded-lg border border-slate-200 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50"
                 >
-                  Simpan
+                  Hapus
                 </button>
               </div>
-            </form>
-          </div>
+            </div>
+          ))}
         </div>
       )}
+
+      <Modal
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        title={editing ? "Edit Toko" : "Tambah Toko"}
+        subtitle="Data ini tampil pada struk dan laporan"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              onClick={() => setFormOpen(false)}
+              className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
+            >
+              Batal
+            </button>
+            <button
+              onClick={handleSubmit}
+              disabled={saving}
+              className="rounded-xl bg-green-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-green-800 disabled:opacity-60"
+            >
+              {saving ? "Menyimpan..." : "Simpan"}
+            </button>
+          </div>
+        }
+      >
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-slate-700">
+              Nama Toko
+            </label>
+            <input
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none transition focus:border-green-700 focus:ring-2 focus:ring-green-700/20"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-slate-700">
+              Tagline
+            </label>
+            <input
+              value={tagline}
+              onChange={(e) => setTagline(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none transition focus:border-green-700 focus:ring-2 focus:ring-green-700/20"
+              placeholder="Tea For Every Mood"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-slate-700">
+              Alamat
+            </label>
+            <input
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none transition focus:border-green-700 focus:ring-2 focus:ring-green-700/20"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                Telepon
+              </label>
+              <input
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none transition focus:border-green-700 focus:ring-2 focus:ring-green-700/20"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                PPN (%)
+              </label>
+              <input
+                type="number"
+                step="0.1"
+                value={ppnPct}
+                onChange={(e) => setPpnPct(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none transition focus:border-green-700 focus:ring-2 focus:ring-green-700/20"
+              />
+            </div>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

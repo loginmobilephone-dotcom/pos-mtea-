@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { verifyToken } from "@/lib/jwt";
-import { getDb, ensureInit } from "@/lib/init-db";
+import { ensureInit } from "@/lib/init-db";
+import { dbGet, dbRun } from "@/lib/db";
 
 export async function PUT(
   req: Request,
@@ -20,10 +21,8 @@ export async function PUT(
     const { id } = await params;
     const { name, price } = await req.json();
     await ensureInit();
-    const db = getDb();
-    db.prepare("UPDATE toppings SET name = ?, price = ? WHERE id = ?").run(name, price, id);
-    const top = db.prepare("SELECT * FROM toppings WHERE id = ?").get(id);
-    db.close();
+    await dbRun("UPDATE toppings SET name = ?, price = ? WHERE id = ?", [name, price, id]);
+    const top = await dbGet("SELECT * FROM toppings WHERE id = ?", [id]);
     return NextResponse.json(top);
   } catch {
     return NextResponse.json({ error: "Database unavailable" }, { status: 500 });
@@ -46,9 +45,7 @@ export async function DELETE(
   try {
     const { id } = await params;
     await ensureInit();
-    const db = getDb();
-    db.prepare("UPDATE toppings SET is_active = 0 WHERE id = ?").run(id);
-    db.close();
+    await dbRun("UPDATE toppings SET is_active = 0 WHERE id = ?", [id]);
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ error: "Database unavailable" }, { status: 500 });

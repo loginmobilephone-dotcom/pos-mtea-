@@ -2,25 +2,24 @@
 
 import { useState, useMemo, useCallback, useEffect } from "react";
 import { v4 as uuidv4 } from "uuid";
-import {
-  PPN_RATE,
-  SHOP_TAGLINE,
-  MenuItem,
-  Topping,
-} from "@/data/menu";
+import { PPN_RATE, MenuItem, Topping } from "@/data/menu";
 import CategoryFilter from "@/components/CategoryFilter";
 import CartPanel from "@/components/CartPanel";
 import CustomizationModal from "@/components/CustomizationModal";
 import CheckoutModal from "@/components/CheckoutModal";
 import Receipt from "@/components/Receipt";
 import TransactionHistory from "@/components/TransactionHistory";
+import Loader from "@/components/ui/Loader";
+import { getOpenShift } from "@/lib/shift";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 type MenuItemData = {
   id: string;
   store_id: string;
   category_id: string;
-  category_name: string;
+  category_name?: string;
+  category?: string;
   name: string;
   price_r: number;
   price_l: number;
@@ -67,6 +66,8 @@ type ReceiptData = {
   cashAmount: number;
   change: number;
   transactionId: string;
+  customerName?: string;
+  customerPhone?: string;
 };
 
 type TransactionListItem = {
@@ -84,6 +85,8 @@ type TransactionListItem = {
   is_voided: number;
   created_at: string;
   cashier_name: string;
+  customer_name?: string | null;
+  customer_phone?: string | null;
   items: Array<{
     id: string;
     transaction_id: string;
@@ -121,18 +124,17 @@ export default function POSPage() {
   const [openItem, setOpenItem] = useState<MenuItem | null>(null);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [storeOpen, setStoreOpen] = useState(false);
 
-  // Load session + menu data
   useEffect(() => {
     const loadData = async () => {
       try {
-        const [meRes, menuRes, toppingsRes, txRes] =
-          await Promise.all([
-            fetch("/api/auth/me"),
-            fetch("/api/menu"),
-            fetch("/api/toppings"),
-            fetch("/api/transactions"),
-          ]);
+        const [meRes, menuRes, toppingsRes, txRes] = await Promise.all([
+          fetch("/api/auth/me"),
+          fetch("/api/menu"),
+          fetch("/api/toppings"),
+          fetch("/api/transactions"),
+        ]);
 
         if (meRes.ok) {
           const meData = await meRes.json();
@@ -142,13 +144,11 @@ export default function POSPage() {
         if (toppingsRes.ok) {
           const data = await toppingsRes.json();
           setToppings(
-            data.map(
-              (t: { id: string; name: string; price: number }) => ({
-                id: t.id,
-                name: t.name,
-                price: t.price,
-              })
-            )
+            data.map((t: { id: string; name: string; price: number }) => ({
+              id: t.id,
+              name: t.name,
+              price: t.price,
+            }))
           );
         }
 
@@ -158,7 +158,7 @@ export default function POSPage() {
             (item: MenuItemData) => ({
               id: item.id,
               name: item.name,
-              category: item.category_name,
+              category: item.category_name ?? item.category ?? "Lainnya",
               priceR: item.priceR ?? item.price_r,
               priceL: item.priceL ?? item.price_l,
               image: item.image_url || undefined,
@@ -175,7 +175,6 @@ export default function POSPage() {
               localStorage.setItem(TX_STORAGE_KEY, JSON.stringify(data));
             } catch {}
           } else {
-            // API empty (e.g. Vercel no-persist): fall back to localStorage
             try {
               const stored = localStorage.getItem(TX_STORAGE_KEY);
               if (stored) setTransactions(JSON.parse(stored));
@@ -187,6 +186,8 @@ export default function POSPage() {
             if (stored) setTransactions(JSON.parse(stored));
           } catch {}
         }
+
+        setStoreOpen(!!getOpenShift());
       } catch (err) {
         console.error("Failed to load data", err);
       } finally {
@@ -195,6 +196,18 @@ export default function POSPage() {
     };
 
     loadData();
+  }, []);
+
+  useEffect(() => {
+    const sync = () => setStoreOpen(!!getOpenShift());
+    window.addEventListener("mtea-shift-change", sync);
+    window.addEventListener("storage", sync);
+    window.addEventListener("focus", sync);
+    return () => {
+      window.removeEventListener("mtea-shift-change", sync);
+      window.removeEventListener("storage", sync);
+      window.removeEventListener("focus", sync);
+    };
   }, []);
 
   const handleLogout = async () => {
@@ -211,7 +224,8 @@ export default function POSPage() {
   }, [toppings]);
 
   const filteredItems = useMemo(() => {
-    const q = search.toLowerCase();
+    const q = search.toLowerCase().trim();
+    if (!q) return menuItems;
     return menuItems.filter(
       (item) =>
         item.name.toLowerCase().includes(q) ||
@@ -224,9 +238,10 @@ export default function POSPage() {
     [cart]
   );
 
-  const ppnAmount = useMemo(() => {
-    return Math.round((subtotal / (1 + PPN_RATE)) * PPN_RATE);
-  }, [subtotal]);
+  const ppnAmount = useMemo(
+    () => Math.round((subtotal / (1 + PPN_RATE)) * PPN_RATE),
+    [subtotal]
+  );
 
   const netAmount = useMemo(() => subtotal - ppnAmount, [subtotal, ppnAmount]);
 
@@ -249,45 +264,44 @@ export default function POSPage() {
       prev.map((item) => {
         if (item.id !== id) return item;
         const newQty = Math.max(1, item.quantity + delta);
-        const total =
-          (item.basePrice + item.toppingPrice) * newQty;
+        const total = (item.basePrice + item.toppingPrice) * newQty;
         return { ...item, quantity: newQty, total };
       })
     );
   }, []);
 
-  const openCustomization = (item: MenuItem) => {
-    setOpenItem(item);
-  };
-
-  const closeCustomization = () => {
-    setOpenItem(null);
-  };
+  const openCustomization = (item: MenuItem) => setOpenItem(item);
+  const closeCustomization = () => setOpenItem(null);
 
   const openCheckout = () => {
+    if (!storeOpen) {
+      router.push("/shift");
+      return;
+    }
     if (cart.length === 0) return;
     setCheckoutOpen(true);
   };
-
-  const closeCheckout = () => {
-    setCheckoutOpen(false);
-  };
+  const closeCheckout = () => setCheckoutOpen(false);
 
   const handleCheckoutConfirm = async (data: {
     orderMode: string;
     paymentMethod: string;
     cashAmount: number;
     change: number;
+    customerName?: string;
+    customerPhone?: string;
   }) => {
-    const ppnAmount = Math.round((subtotal / (1 + PPN_RATE)) * PPN_RATE);
-    const netAmount = subtotal - ppnAmount;
+    const ppn = Math.round((subtotal / (1 + PPN_RATE)) * PPN_RATE);
+    const net = subtotal - ppn;
+
+    const snapshot = [...cart];
 
     try {
       const res = await fetch("/api/transactions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          items: cart.map((item) => ({
+          items: snapshot.map((item) => ({
             menuItemId: item.menuItemId,
             name: item.name,
             size: item.size,
@@ -305,32 +319,34 @@ export default function POSPage() {
           cashAmount: data.cashAmount,
           changeAmount: data.change,
           subtotal,
-          ppnAmount,
-          netAmount,
+          ppnAmount: ppn,
+          netAmount: net,
           grandTotal: subtotal,
+          customerName: data.customerName,
+          customerPhone: data.customerPhone,
         }),
       });
 
       if (!res.ok) throw new Error("Gagal menyimpan transaksi");
-
       const tx = await res.json();
 
       setReceiptData({
-        items: [...cart],
+        items: snapshot,
         subtotal,
-        ppnAmount,
-        netAmount,
+        ppnAmount: ppn,
+        netAmount: net,
         grandTotal: subtotal,
         orderMode: data.orderMode,
         paymentMethod: data.paymentMethod,
         cashAmount: data.cashAmount,
         change: data.change,
         transactionId: tx.id,
+        customerName: data.customerName,
+        customerPhone: data.customerPhone,
       });
       setCart([]);
       setCheckoutOpen(false);
 
-      // Build transaction record for history + localStorage persistence
       const newTx: TransactionListItem = {
         id: tx.id,
         store_id: user?.storeId || "",
@@ -338,15 +354,17 @@ export default function POSPage() {
         order_mode: data.orderMode,
         payment_method: data.paymentMethod,
         subtotal,
-        ppn_amount: ppnAmount,
-        net_amount: netAmount,
+        ppn_amount: ppn,
+        net_amount: net,
         grand_total: subtotal,
         cash_amount: data.cashAmount,
         change_amount: data.change,
         is_voided: 0,
         created_at: new Date().toISOString(),
         cashier_name: user?.username || "",
-        items: cart.map((item) => ({
+        customer_name: data.customerName || null,
+        customer_phone: data.customerPhone || null,
+        items: snapshot.map((item) => ({
           id: item.id,
           transaction_id: tx.id,
           menu_item_id: item.menuItemId,
@@ -377,7 +395,6 @@ export default function POSPage() {
         );
       } catch {}
 
-      // Try API refresh, but do not overwrite local state if API is empty
       try {
         const txRes = await fetch("/api/transactions");
         if (txRes.ok) {
@@ -385,10 +402,7 @@ export default function POSPage() {
           if (apiData && apiData.length > 0) {
             setTransactions(apiData);
             try {
-              localStorage.setItem(
-                TX_STORAGE_KEY,
-                JSON.stringify(apiData)
-              );
+              localStorage.setItem(TX_STORAGE_KEY, JSON.stringify(apiData));
             } catch {}
           }
         }
@@ -398,84 +412,122 @@ export default function POSPage() {
     }
   };
 
-  const closeReceipt = () => {
-    setReceiptData(null);
-  };
+  const closeReceipt = () => setReceiptData(null);
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-green-50 flex items-center justify-center">
-        <div className="text-green-900 font-medium">Memuat data...</div>
+      <div className="rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+        <Loader label="Menyiapkan kasir..." />
       </div>
     );
   }
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-green-50 flex items-center justify-center">
-        <div className="text-green-900 font-medium">Sesi tidak valid, silakan login ulang</div>
+      <div className="mx-auto mt-16 max-w-sm rounded-2xl border border-slate-200/80 bg-white p-8 text-center shadow-sm">
+        <div className="mb-3 text-3xl">🔒</div>
+        <p className="text-sm font-semibold text-slate-800">
+          Sesi tidak valid
+        </p>
+        <p className="mt-1 text-sm text-slate-500">
+          Silakan login ulang untuk melanjutkan.
+        </p>
+        <button
+          onClick={handleLogout}
+          className="mt-5 rounded-xl bg-green-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-green-800"
+        >
+          Ke Halaman Login
+        </button>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-green-50 text-green-900">
+    <div className="animate-fade-in">
       {/* Header */}
-      <header className="bg-white border-b border-green-100 px-6 py-4 sticky top-0 z-40 shadow-sm">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-green-900 flex items-center justify-center text-white font-bold text-xl">
-              M
-            </div>
-            <div>
-              <h1 className="text-xl font-bold tracking-tight">
-                {user.storeName || "M - Tea For Every Mood"}
-              </h1>
-              <p className="text-xs text-green-500 uppercase tracking-wider font-semibold">
-                {SHOP_TAGLINE}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-4 text-xs text-green-600">
-            <span>👤 {user.username} ({user.role})</span>
-            <span>📍 {user.storeName}</span>
-            <button
-              onClick={handleLogout}
-              className="px-3 py-1.5 rounded border border-green-200 bg-white text-green-700 font-medium text-xs hover:bg-green-50"
-            >
-              Keluar
-            </button>
-          </div>
+      <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+            Kasir
+          </h1>
+          <p className="mt-0.5 text-sm text-slate-500">
+            {user.storeName || "M - Tea For Every Mood"}
+          </p>
         </div>
-      </header>
-
-      <div className="flex-1 p-4 md:p-6">
-        {/* Search */}
-        <div className="mb-6 relative">
-          <input
-            type="text"
-            placeholder="Cari menu atau kategori..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-4 py-3 rounded-xl border border-green-200 bg-white text-green-900 focus:ring-2 focus:ring-green-500 outline-none text-sm"
-          />
-          <div className="absolute left-3 top-1/2 -translate-y-1/2 text-green-400 text-sm">
-            🔍
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Menu Catalog */}
-          <div className="lg:col-span-8">
-            <CategoryFilter
-              items={filteredItems}
-              onAdd={openCustomization}
+        <div className="flex items-center gap-2">
+          <Link
+            href="/shift"
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ring-1 transition ${
+              storeOpen
+                ? "bg-green-50 text-green-800 ring-green-600/20 hover:bg-green-100"
+                : "bg-amber-50 text-amber-800 ring-amber-600/20 hover:bg-amber-100"
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                storeOpen ? "animate-pulse bg-green-600" : "bg-amber-500"
+              }`}
             />
-          </div>
+            {storeOpen ? "Toko Buka" : "Toko Tutup"}
+          </Link>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-medium text-slate-600 ring-1 ring-slate-200">
+            <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
+            {user.username}
+            <span className="text-slate-300">·</span>
+            <span className="capitalize text-slate-400">{user.role}</span>
+          </span>
+        </div>
+      </div>
 
-          {/* Cart Panel */}
-          <div className="lg:col-span-4">
-            <div className="sticky top-5">
+      {!storeOpen && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
+          <p className="text-sm text-amber-800">
+            <span className="font-semibold">Toko belum dibuka.</span> Buka toko
+            untuk mulai menerima transaksi.
+          </p>
+          <Link
+            href="/shift"
+            className="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-amber-700"
+          >
+            Buka Toko
+          </Link>
+        </div>
+      )}
+
+      {/* Search */}
+      <div className="relative mb-5">
+        <svg
+          className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+        >
+          <circle cx="11" cy="11" r="7" />
+          <path d="m21 21-4.3-4.3" />
+        </svg>
+        <input
+          type="text"
+          placeholder="Cari menu atau kategori..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-11 pr-4 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-green-700 focus:ring-2 focus:ring-green-700/20"
+        />
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Catalog */}
+        <div className="lg:col-span-8">
+          <CategoryFilter items={filteredItems} onAdd={openCustomization} />
+        </div>
+
+        {/* Cart */}
+        <div className="lg:col-span-4">
+          <div className="lg:sticky lg:top-4 flex h-[calc(100vh-2rem)] flex-col gap-3">
+            <div className="min-h-0 flex-1">
               <CartPanel
                 items={cart}
                 onRemove={removeFromCart}
@@ -486,57 +538,85 @@ export default function POSPage() {
                 grandTotal={subtotal}
                 toppingMap={toppingMap}
               />
-              <div className="mt-4">
-                <button
-                  onClick={openCheckout}
-                  disabled={cart.length === 0}
-                  className={`w-full py-4 rounded-xl font-bold text-lg transition ${
-                    cart.length === 0
-                      ? "bg-green-200 text-green-400 cursor-not-allowed"
-                      : "bg-green-900 text-white hover:bg-green-800"
-                  }`}
-                >
-                  Proses Pembayaran
-                </button>
-              </div>
             </div>
+            <button
+              onClick={openCheckout}
+              disabled={cart.length === 0 || !storeOpen}
+              className={`flex w-full items-center justify-center gap-2 rounded-xl py-4 text-base font-bold shadow-lg transition ${
+                cart.length === 0 || !storeOpen
+                  ? "cursor-not-allowed bg-slate-200 text-slate-400 shadow-none"
+                  : "bg-green-900 text-white shadow-green-900/20 hover:bg-green-800"
+              }`}
+            >
+              {storeOpen ? (
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M3 3h2l2.4 12.4a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.6L21 7H6" />
+                  <circle cx="10" cy="20" r="1" />
+                  <circle cx="18" cy="20" r="1" />
+                </svg>
+              ) : (
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                >
+                  <rect x="4" y="11" width="16" height="10" rx="2" />
+                  <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+                </svg>
+              )}
+              {!storeOpen ? "Buka Toko Dulu" : "Proses Pembayaran"}
+            </button>
           </div>
-        </div>
-
-        {/* Transaction History */}
-        <div className="mt-8">
-          <TransactionHistory
-            transactions={transactions.map((t) => ({
-              id: t.id,
-              items: t.items.map((item) => ({
-                id: item.id,
-                menuItemId: item.menu_item_id,
-                name: item.menu_item_name,
-                category: "",
-                size: item.size as "R" | "L",
-                basePrice: item.base_price,
-                toppings: item.toppings.map((tp) => tp.topping_id),
-                toppingPrice: item.topping_price,
-                quantity: item.quantity,
-                sugar: item.sugar || undefined,
-                ice: item.ice || undefined,
-                notes: item.notes || undefined,
-                total: item.total,
-                toppingNames: item.toppings.map((tp) => tp.topping_name),
-              })),
-              subtotal: t.subtotal,
-              orderMode: t.order_mode,
-              paymentMethod: t.payment_method,
-              cashAmount: t.cash_amount,
-              change: t.change_amount,
-              createdAt: t.created_at,
-              is_voided: t.is_voided,
-            }))}
-          />
         </div>
       </div>
 
-      {/* Modals */}
+      {/* History */}
+      <div className="mt-8">
+        <TransactionHistory
+          transactions={transactions.map((t) => ({
+            id: t.id,
+            items: t.items.map((item) => ({
+              id: item.id,
+              menuItemId: item.menu_item_id,
+              name: item.menu_item_name,
+              category: "",
+              size: item.size as "R" | "L",
+              basePrice: item.base_price,
+              toppings: item.toppings.map((tp) => tp.topping_id),
+              toppingPrice: item.topping_price,
+              quantity: item.quantity,
+              sugar: item.sugar || undefined,
+              ice: item.ice || undefined,
+              notes: item.notes || undefined,
+              total: item.total,
+              toppingNames: item.toppings.map((tp) => tp.topping_name),
+            })),
+            subtotal: t.subtotal,
+            orderMode: t.order_mode,
+            paymentMethod: t.payment_method,
+            cashAmount: t.cash_amount,
+            change: t.change_amount,
+            createdAt: t.created_at,
+            is_voided: t.is_voided,
+            customerName: t.customer_name || undefined,
+            customerPhone: t.customer_phone || undefined,
+          }))}
+        />
+      </div>
+
       {openItem && (
         <CustomizationModal
           item={openItem}
@@ -568,6 +648,8 @@ export default function POSPage() {
           cashAmount={receiptData.cashAmount}
           change={receiptData.change}
           transactionId={receiptData.transactionId}
+          customerName={receiptData.customerName}
+          customerPhone={receiptData.customerPhone}
           onClose={closeReceipt}
         />
       )}

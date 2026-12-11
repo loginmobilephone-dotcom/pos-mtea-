@@ -23,6 +23,7 @@ type CartItemType = {
   ice?: string;
   notes?: string;
   total: number;
+  toppingNames?: string[];
 };
 
 export default function CartItem({
@@ -31,52 +32,84 @@ export default function CartItem({
   onQtyChange,
   toppingMap,
 }: CartItemProps) {
-  const toppingNames = item.toppings
-    .map((t) => toppingMap?.[t] || t)
-    .filter(Boolean);
+  const toppingNames = (item.toppingNames?.length
+    ? item.toppingNames
+    : item.toppings.map((t) => toppingMap?.[t] || t)
+  ).filter(Boolean);
+
+  const meta: string[] = [];
+  if (item.sugar) meta.push(`Gula: ${item.sugar}`);
+  if (item.ice) meta.push(`Es: ${item.ice}`);
 
   return (
-    <div className="bg-white/80 backdrop-blur-sm border border-green-100 rounded-xl p-3 mb-3 shadow-sm">
-      <div className="flex justify-between items-start mb-1">
-        <span className="font-semibold text-green-900">{item.name}</span>
+    <div className="rounded-xl border border-slate-200/80 bg-white p-3 shadow-sm">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-start gap-2">
+          <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-green-900/8 text-[10px] font-bold text-green-900">
+            {item.size}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-slate-900">
+              {item.name}
+            </p>
+            {toppingNames.length > 0 && (
+              <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-500">
+                + {toppingNames.join(", ")}
+              </p>
+            )}
+            {meta.length > 0 && (
+              <p className="mt-0.5 text-[11px] text-slate-400">
+                {meta.join(" · ")}
+              </p>
+            )}
+            {item.notes && (
+              <p className="mt-0.5 line-clamp-1 text-[11px] italic text-slate-400">
+                “{item.notes}”
+              </p>
+            )}
+          </div>
+        </div>
         <button
           onClick={() => onRemove(item.id)}
-          className="text-green-500 hover:text-green-700 text-xs font-medium"
+          aria-label="Hapus item"
+          className="shrink-0 rounded-md p-1 text-slate-300 transition hover:bg-red-50 hover:text-red-500"
         >
-          Hapus
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+          >
+            <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
+          </svg>
         </button>
       </div>
-      <div className="text-xs text-green-600 mb-1">
-        {item.size === "L" ? "Large" : "Regular"} &bull;
-        {toppingNames.length > 0 ? `Topping: ${toppingNames.join(", ")}` : "Tanpa topping"}
-      </div>
-      {item.sugar && (
-        <div className="text-xs text-green-600 mb-1">Gula: {item.sugar}</div>
-      )}
-      {item.ice && (
-        <div className="text-xs text-green-600 mb-1">Es: {item.ice}</div>
-      )}
-      {item.notes && (
-        <div className="text-xs text-green-600 mb-1">Catatan: {item.notes}</div>
-      )}
-      <div className="flex items-center justify-between pt-2 border-t border-green-50">
-        <div className="flex items-center gap-2">
+
+      <div className="mt-2.5 flex items-center justify-between">
+        <div className="flex items-center gap-1.5">
           <button
             onClick={() => onQtyChange(item.id, -1)}
             disabled={item.quantity <= 1}
-            className="w-8 h-8 rounded-lg border border-green-200 bg-white text-green-700 text-sm font-bold hover:bg-green-50 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-sm font-bold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
           >
             −
           </button>
-          <span className="w-6 text-center font-medium">{item.quantity}</span>
+          <span className="w-6 text-center text-sm font-semibold text-slate-800">
+            {item.quantity}
+          </span>
           <button
             onClick={() => onQtyChange(item.id, 1)}
-            className="w-8 h-8 rounded-lg border border-green-200 bg-white text-green-700 text-sm font-bold hover:bg-green-50"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-sm font-bold text-slate-600 transition hover:bg-slate-50"
           >
             +
           </button>
         </div>
-        <span className="font-bold text-green-900">{formatRupiah(item.total)}</span>
+        <span className="text-sm font-bold text-green-900">
+          {formatRupiah(item.total)}
+        </span>
       </div>
     </div>
   );

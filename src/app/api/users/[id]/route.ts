@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { verifyToken } from "@/lib/jwt";
-import { getDb, ensureInit } from "@/lib/init-db";
+import { ensureInit } from "@/lib/init-db";
 import { PosSession } from "@/lib/session";
+import { hashPassword } from "@/lib/password";
+import { dbGet, dbRun } from "@/lib/db";
 
 export async function PUT(
   req: Request,
@@ -13,7 +15,7 @@ export async function PUT(
   if (!token) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
-  const payload = verifyToken(token);
+  const payload = await verifyToken(token);
   if (!payload) {
     return NextResponse.json({ error: "Session expired" }, { status: 401 });
   }
@@ -26,8 +28,10 @@ export async function PUT(
   try {
     const { id } = await params;
     const { username, password, role, is_active, store_id } = await req.json();
+    if (role !== undefined && role !== "admin" && role !== "kasir") {
+      return NextResponse.json({ error: "Role tidak valid" }, { status: 400 });
+    }
     await ensureInit();
-    const db = getDb();
     const fields: string[] = [];
     const values: unknown[] = [];
     if (username !== undefined) {
@@ -36,7 +40,7 @@ export async function PUT(
     }
     if (password !== undefined) {
       fields.push("password_hash = ?");
-      values.push(password);
+      values.push(await hashPassword(password));
     }
     if (role !== undefined) {
       fields.push("role = ?");
@@ -52,10 +56,9 @@ export async function PUT(
     }
     if (fields.length > 0) {
       values.push(id);
-      db.prepare(`UPDATE users SET ${fields.join(", ")} WHERE id = ?`).run(...values);
+      await dbRun(`UPDATE users SET ${fields.join(", ")} WHERE id = ?`, values);
     }
-    const user = db.prepare("SELECT * FROM users WHERE id = ?").get(id);
-    db.close();
+    const user = await dbGet("SELECT * FROM users WHERE id = ?", [id]);
     return NextResponse.json(user);
   } catch {
     return NextResponse.json({ error: "Database unavailable" }, { status: 500 });
@@ -71,7 +74,7 @@ export async function DELETE(
   if (!token) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
-  const payload = verifyToken(token);
+  const payload = await verifyToken(token);
   if (!payload) {
     return NextResponse.json({ error: "Session expired" }, { status: 401 });
   }
@@ -84,9 +87,7 @@ export async function DELETE(
   try {
     const { id } = await params;
     await ensureInit();
-    const db = getDb();
-    db.prepare("DELETE FROM users WHERE id = ?").run(id);
-    db.close();
+    await dbRun("DELETE FROM users WHERE id = ?", [id]);
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ error: "Database unavailable" }, { status: 500 });

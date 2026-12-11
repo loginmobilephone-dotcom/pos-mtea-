@@ -39,3 +39,16 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local sqlite database
+/data/
+
+# local assets
+WhatsApp Image *.jpeg
+daftar-menu-minuman.csv
+
+# secrets / keys
+Rahasia1234
+Rahasia1234.pub
+id_ed25519*
+*.pem

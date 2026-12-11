@@ -13,7 +13,7 @@ export async function GET(
   if (!token) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
-  const payload = verifyToken(token);
+  const payload = await verifyToken(token);
   if (!payload) {
     return NextResponse.json({ error: "Session expired" }, { status: 401 });
   }
@@ -43,6 +43,8 @@ export async function GET(
         created_at: string;
         is_voided: number;
         cashier_name: string;
+        customer_name?: string | null;
+        customer_phone?: string | null;
       } | undefined;
     if (!tx) {
       db.close();
@@ -114,6 +116,8 @@ export async function GET(
       createdAt: tx.created_at,
       is_voided: tx.is_voided,
       cashierName: tx.cashier_name,
+      customerName: tx.customer_name || undefined,
+      customerPhone: tx.customer_phone || undefined,
     });
   } catch {
     return NextResponse.json({ error: "Database unavailable" }, { status: 500 });
@@ -129,7 +133,7 @@ export async function PATCH(
   if (!token) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
-  const payload = verifyToken(token);
+  const payload = await verifyToken(token);
   if (!payload) {
     return NextResponse.json({ error: "Session expired" }, { status: 401 });
   }

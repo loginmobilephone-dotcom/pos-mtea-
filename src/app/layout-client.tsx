@@ -23,25 +23,25 @@ export default function ClientLayout({
 
   return (
     <>
-      {isVercel && (
-        <div className="bg-amber-100 border-b border-amber-200 px-4 py-2 text-amber-800 text-xs">
-          Perhatian: Data transaksi disimpan di database lokal (SQLite) yang
-          tidak persisten di serverless Vercel. Setiap redeploy akan mereset
-          data transaksi. Gunakan export laporan untuk cadangan data.
+      {isVercel && !isLogin && (
+        <div className="sticky top-0 z-30 flex items-center justify-center gap-2 border-b border-amber-200/70 bg-amber-50/90 px-4 py-1.5 text-center text-[11px] font-medium text-amber-800 backdrop-blur">
+          <span aria-hidden>ℹ️</span>
+          Mode demo · transaksi tersimpan di perangkat ini (localStorage) dan
+          tidak permanen di server.
         </div>
       )}
       {isLogin ? (
-        <main className="flex-1 p-4 md:p-6">{children}</main>
+        <main className="min-h-screen">{children}</main>
       ) : (
-        <div className="flex">
+        <div className="min-h-screen">
           <Sidebar
             onLogout={handleLogout}
             collapsed={collapsed}
             onCollapseToggle={setCollapsed}
           />
           <main
-            className={`flex-1 p-4 md:p-6 overflow-y-auto transition-all duration-300 ${
-              collapsed ? "ml-16" : "ml-64"
+            className={`min-h-screen px-4 py-5 transition-[margin] duration-300 sm:px-6 lg:px-8 ${
+              collapsed ? "ml-[72px]" : "ml-64"
             }`}
           >
             {children}

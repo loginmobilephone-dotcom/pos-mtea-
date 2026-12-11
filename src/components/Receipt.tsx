@@ -30,6 +30,8 @@ interface ReceiptProps {
   cashAmount: number;
   change: number;
   transactionId: string;
+  customerName?: string;
+  customerPhone?: string;
   onClose: () => void;
 }
 
@@ -45,7 +47,6 @@ const TOPPING_LABELS: Record<string, string> = {
 function padRight(str: string, len: number): string {
   return str + " ".repeat(Math.max(0, len - str.length));
 }
-
 function padLeft(str: string, len: number): string {
   return " ".repeat(Math.max(0, len - str.length)) + str;
 }
@@ -61,6 +62,8 @@ export default function Receipt({
   cashAmount,
   change,
   transactionId,
+  customerName,
+  customerPhone,
   onClose,
 }: ReceiptProps) {
   const now = typeof window !== "undefined" ? new Date() : null;
@@ -73,131 +76,155 @@ export default function Receipt({
       })
     : "";
   const timeStr = now
-    ? now.toLocaleTimeString("id-ID", {
-        hour: "2-digit",
-        minute: "2-digit",
-      })
+    ? now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
     : "";
+
+  const money = (n: number) =>
+    formatRupiah(n).replace("Rp", "").replace(/\./g, ".");
 
   const lines: string[] = [];
   lines.push("================================");
-  lines.push("   M       M   M       M        ");
-  lines.push("   MM     MM   MM     MM        ");
-  lines.push("   M M   M M   M M   M M        ");
-  lines.push("   M  M M  M   M  M M  M        ");
-  lines.push("   M   M   M   M   M   M        ");
-  lines.push("================================");
-  lines.push("       TEA FOR EVERY MOOD       ");
+  lines.push("      M - TEA FOR EVERY MOOD     ");
   lines.push("================================");
   lines.push("Telp : +62 0123 4567 890        ");
   lines.push("--------------------------------");
-  lines.push(`Transaksi: ${transactionId}`);
-  lines.push(`Tanggal  : ${dateStr} ${timeStr}`);
-  lines.push(`Mode     : ${orderMode}`);
+  lines.push(`No.     : ${transactionId}`);
+  lines.push(`Tanggal : ${dateStr} ${timeStr}`);
+  lines.push(`Mode    : ${orderMode}`);
+  if (customerName) lines.push(`Pelanggan: ${customerName}`);
+  if (customerPhone) lines.push(`No. Telp : ${customerPhone}`);
   lines.push("--------------------------------");
   lines.push("ITEM                    QTY  TOTAL");
   lines.push("--------------------------------");
 
   items.forEach((item) => {
     const name = item.name.length > 20 ? item.name.slice(0, 20) : item.name;
-    const sizeLabel = item.size === "L" ? "L" : "R";
-    const itemName = `${name} (${sizeLabel})`;
-    const qtyStr = item.quantity.toString();
-    const priceStr = formatRupiah(item.total).replace("Rp", "").replace(/\./g, ".");
-    lines.push(padRight(itemName, 22) + padRight(qtyStr, 4) + padLeft(priceStr, 6));
+    const itemName = `${name} (${item.size === "L" ? "L" : "R"})`;
+    lines.push(
+      padRight(itemName, 22) +
+        padRight(String(item.quantity), 4) +
+        padLeft(money(item.total), 6)
+    );
     if (item.toppings.length > 0) {
-      const toppingNames = item.toppingNames?.length
+      const names = item.toppingNames?.length
         ? item.toppingNames.join(", ")
         : item.toppings.map((t) => TOPPING_LABELS[t] || t).join(", ");
-      lines.push("  Topping: " + toppingNames);
+      lines.push("  + " + names);
     }
     if (item.sugar || item.ice || item.notes) {
-      const note = [item.sugar ? `Gula:${item.sugar}` : "", item.ice ? `Es:${item.ice}` : "", item.notes ? `Catatan:${item.notes}` : ""].filter(Boolean).join(" | ");
+      const note = [
+        item.sugar ? `Gula:${item.sugar}` : "",
+        item.ice ? `Es:${item.ice}` : "",
+        item.notes ? `Catatan:${item.notes}` : "",
+      ]
+        .filter(Boolean)
+        .join(" | ");
       lines.push("  " + note);
     }
   });
 
   lines.push("--------------------------------");
-  lines.push(padRight("Subtotal", 22) + padLeft(formatRupiah(subtotal).replace("Rp", "").replace(/\./g, "."), 10));
-  lines.push(padRight("PPN 11%", 22) + padLeft(formatRupiah(ppnAmount).replace("Rp", "").replace(/\./g, "."), 10));
-  lines.push(padRight("Net (Sebelum Pajak)", 22) + padLeft(formatRupiah(netAmount).replace("Rp", "").replace(/\./g, "."), 10));
+  lines.push(padRight("Subtotal", 22) + padLeft(money(subtotal), 10));
+  lines.push(padRight("PPN 11%", 22) + padLeft(money(ppnAmount), 10));
+  lines.push(padRight("Net (sebelum pajak)", 22) + padLeft(money(netAmount), 10));
   lines.push("=================================");
-  lines.push(padRight("TOTAL BAYAR", 22) + padLeft(formatRupiah(grandTotal).replace("Rp", "").replace(/\./g, "."), 10));
+  lines.push(padRight("TOTAL BAYAR", 22) + padLeft(money(grandTotal), 10));
   lines.push("=================================");
 
   if (paymentMethod === "Tunai") {
-    lines.push(padRight("TUNAI", 22) + padLeft(formatRupiah(cashAmount).replace("Rp", "").replace(/\./g, "."), 10));
-    lines.push(padRight("KEMBALIAN", 22) + padLeft(formatRupiah(change).replace("Rp", "").replace(/\./g, "."), 10));
-    lines.push("--------------------------------");
+    lines.push(padRight("TUNAI", 22) + padLeft(money(cashAmount), 10));
+    lines.push(padRight("KEMBALIAN", 22) + padLeft(money(change), 10));
   } else {
-    lines.push(padRight(`BAYAR: ${paymentMethod}`, 22) + padLeft(formatRupiah(grandTotal).replace("Rp", "").replace(/\./g, "."), 10));
-    lines.push("--------------------------------");
+    lines.push(padRight(`BAYAR: ${paymentMethod}`, 22) + padLeft(money(grandTotal), 10));
   }
-
-  lines.push("  Terima kasih telah berkunjung!");
-  lines.push("  M - Tea For Every Mood");
+  lines.push("--------------------------------");
+  lines.push("   Terima kasih telah berkunjung!");
+  lines.push("   M - Tea For Every Mood");
   lines.push("================================");
-  lines.push("");
+
+  const handlePrint = () => {
+    const printWindow = window.open("", "_blank", "width=350,height=600");
+    if (!printWindow) return;
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Struk Pembelian</title>
+          <style>
+            @page { size: 80mm auto; margin: 0; }
+            * { box-sizing: border-box; }
+            body { font-family: 'Courier New', Courier, monospace; font-size: 11px; line-height: 1.2; margin: 0; padding: 0; width: 80mm; color: #000; background: #fff; }
+            pre { white-space: pre-wrap; font-family: 'Courier New', Courier, monospace; font-size: 11px; margin: 0; padding: 4px; page-break-inside: avoid; }
+            @media print { body { -webkit-print-color-adjust: exact; } }
+          </style>
+        </head>
+        <body onload="window.print(); window.close();">
+          <pre>${lines.join("\n")}</pre>
+        </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="bg-white border border-gray-300 w-[340px] max-w-full p-3 font-[Courier_New,Courier,monospace] text-sm leading-tight text-gray-900 relative overflow-y-auto max-h-[90vh]">
-        <button
-          onClick={onClose}
-          className="absolute top-2 right-2 text-gray-500 hover:text-gray-700 text-sm"
-        >
-          Tutup
-        </button>
-        <div className="whitespace-pre-line text-[12px]">
-          {lines.join("\n")}
-        </div>
-
-        <div className="mt-4 border-t border-gray-300 pt-3 flex gap-2">
-          <button
-            onClick={() => {
-              const printWindow = window.open("", "_blank", "width=350,height=600");
-              if (printWindow) {
-                printWindow.document.write(`
-                  <!DOCTYPE html>
-                  <html>
-                    <head>
-                      <title>Struk Pembelian</title>
-                      <style>
-                        @page { size: 80mm auto; margin: 0; }
-                        * { box-sizing: border-box; }
-                        body { font-family: 'Courier New', Courier, monospace; font-size: 11px; line-height: 1.1; margin: 0; padding: 0; width: 80mm; color: #000; background: #fff; }
-                        .logo { text-align: center; margin: 4px 0; }
-                        .logo img { max-width: 60mm; max-height: 40mm; display: block; margin: 0 auto; }
-                        .logo-fallback { border: 1px solid #000; padding: 8px; font-weight: bold; font-size: 14px; display: inline-block; }
-                        pre { white-space: pre-wrap; font-family: 'Courier New', Courier, monospace; font-size: 11px; margin: 0; padding: 0; page-break-inside: avoid; orphans: 1; widows: 1; }
-                        @media print {
-                          body { -webkit-print-color-adjust: exact; }
-                          .no-print { display: none !important; }
-                        }
-                      </style>
-                    </head>
-                    <body onload="window.print(); window.close();">
-                      <div class="logo">
-                        <img src="/logo.png" alt="Logo M" onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-block';" />
-                        <span class="logo-fallback" style="display:none;">M</span>
-                      </div>
-                      <pre>${lines.join("\n")}</pre>
-                    </body>
-                  </html>
-                `);
-                printWindow.document.close();
-              }
-            }}
-            className="flex-1 py-2 rounded border border-gray-300 bg-gray-50 text-gray-700 font-medium text-xs hover:bg-gray-100"
-          >
-            Cetak Struk
-          </button>
+      <div
+        className="absolute inset-0 animate-fade-in bg-slate-900/50 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <div className="relative flex max-h-[92vh] w-full max-w-sm flex-col overflow-hidden rounded-2xl bg-white shadow-2xl animate-scale-in">
+        <div className="flex items-center gap-2 border-b border-slate-100 bg-green-50/70 px-5 py-3.5">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-green-700 text-sm font-bold text-white">
+            ✓
+          </span>
+          <div>
+            <p className="text-sm font-bold text-slate-900">
+              Pembayaran Berhasil
+            </p>
+            <p className="text-[11px] text-slate-500">
+              {formatRupiah(grandTotal)} · {paymentMethod}
+            </p>
+          </div>
           <button
             onClick={onClose}
-            className="flex-1 py-2 rounded border border-gray-300 bg-white text-gray-700 font-medium text-xs hover:bg-gray-50"
+            aria-label="Tutup"
+            className="ml-auto rounded-lg p-1.5 text-slate-400 transition hover:bg-white hover:text-slate-700"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto bg-slate-100 p-4">
+          <div className="mx-auto w-full max-w-[300px] rounded-md bg-white p-3 font-mono text-[11px] leading-tight text-slate-900 shadow-sm">
+            <pre className="whitespace-pre-wrap font-mono">{lines.join("\n")}</pre>
+          </div>
+        </div>
+
+        <div className="flex gap-2 border-t border-slate-100 bg-white p-4">
+          <button
+            onClick={onClose}
+            className="flex-1 rounded-xl border border-slate-200 bg-white py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
           >
             Selesai
+          </button>
+          <button
+            onClick={handlePrint}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-green-900 py-2.5 text-sm font-semibold text-white shadow-sm shadow-green-900/20 transition hover:bg-green-800"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+              <path d="M6 14h12v8H6z" />
+            </svg>
+            Cetak Struk
           </button>
         </div>
       </div>

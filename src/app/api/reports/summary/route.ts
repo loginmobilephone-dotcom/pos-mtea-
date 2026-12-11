@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { verifyToken } from "@/lib/jwt";
-import { getDb, ensureInit } from "@/lib/init-db";
+import { ensureInit } from "@/lib/init-db";
 import { PosSession } from "@/lib/session";
+import { dbGet, dbAll } from "@/lib/db";
 
 export async function GET(req: Request) {
   const cookieStore = await cookies();
@@ -10,7 +11,7 @@ export async function GET(req: Request) {
   if (!token) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
-  const payload = verifyToken(token);
+  const payload = await verifyToken(token);
   if (!payload) {
     return NextResponse.json({ error: "Session expired" }, { status: 401 });
   }
@@ -24,7 +25,6 @@ export async function GET(req: Request) {
 
   try {
     await ensureInit();
-    const db = getDb();
     let where = "WHERE t.is_voided = 0";
     const params: (string | number)[] = [];
 
@@ -45,74 +45,83 @@ export async function GET(req: Request) {
       params.push(endDate);
     }
 
-    const summary = db
-      .prepare(
-        `SELECT 
-          COUNT(*) as count,
-          SUM(grand_total) as total_revenue,
-          SUM(ppn_amount) as total_ppn,
-          SUM(net_amount) as total_net
-         FROM transactions t ${where}`
-      )
-      .get(...params) as {
-        count: number;
-        total_revenue: number;
-        total_ppn: number;
-        total_net: number;
-      };
+    const summary = (await dbGet(
+      `SELECT 
+        COUNT(*) as count,
+        SUM(grand_total) as total_revenue,
+        SUM(ppn_amount) as total_ppn,
+        SUM(net_amount) as total_net
+       FROM transactions t ${where}`,
+      params
+    )) as {
+      count: number;
+      total_revenue: number;
+      total_ppn: number;
+      total_net: number;
+    };
 
     const voidedWhere = where.replace("t.is_voided = 0", "t.is_voided = 1");
-    const voidedSummary = db
-      .prepare(
-        `SELECT COUNT(*) as count, SUM(grand_total) as total_revenue
-         FROM transactions t ${voidedWhere}`
-      )
-      .get(...params) as {
-        count: number;
-        total_revenue: number;
-      };
+    const voidedSummary = (await dbGet(
+      `SELECT COUNT(*) as count, SUM(grand_total) as total_revenue
+       FROM transactions t ${voidedWhere}`,
+      params
+    )) as {
+      count: number;
+      total_revenue: number;
+    };
 
-    const paymentBreakdown = db
-      .prepare(
-        `SELECT payment_method, COUNT(*) as count, SUM(grand_total) as total
-         FROM transactions t ${where}
-         GROUP BY payment_method`
-      )
-      .all(...params) as {
-        payment_method: string;
-        count: number;
-        total: number;
-      }[];
+    const paymentBreakdown = (await dbAll(
+      `SELECT payment_method, COUNT(*) as count, SUM(grand_total) as total
+       FROM transactions t ${where}
+       GROUP BY payment_method`,
+      params
+    )) as {
+      payment_method: string;
+      count: number;
+      total: number;
+    }[];
 
-    const recentTransactions = db
-      .prepare(
-        `SELECT t.*, u.username as cashier_name
-         FROM transactions t
-         JOIN users u ON t.user_id = u.id
-         ${where}
-         ORDER BY t.created_at DESC LIMIT 20`
-      )
-      .all(...params);
+    const recentTransactions = await dbAll(
+      `SELECT t.*, u.username as cashier_name
+       FROM transactions t
+       JOIN users u ON t.user_id = u.id
+       ${where}
+       ORDER BY t.created_at DESC LIMIT 20`,
+      params
+    );
 
-    db.close();
+    const itemsSold = (await dbAll(
+      `SELECT ti.menu_item_name as name,
+              SUM(ti.quantity) as qty,
+              SUM(ti.total) as total
+       FROM transaction_items ti
+       JOIN transactions t ON ti.transaction_id = t.id
+       ${where}
+       GROUP BY ti.menu_item_name
+       ORDER BY qty DESC, name ASC`,
+      params
+    )) as { name: string; qty: number; total: number }[];
+
     return NextResponse.json({
       summary: {
-        count: summary.count || 0,
-        totalRevenue: summary.total_revenue || 0,
-        totalPPN: summary.total_ppn || 0,
-        totalNet: summary.total_net || 0,
+        count: summary?.count || 0,
+        totalRevenue: summary?.total_revenue || 0,
+        totalPPN: summary?.total_ppn || 0,
+        totalNet: summary?.total_net || 0,
       },
       voided: {
-        count: voidedSummary.count || 0,
-        totalRevenue: voidedSummary.total_revenue || 0,
+        count: voidedSummary?.count || 0,
+        totalRevenue: voidedSummary?.total_revenue || 0,
       },
       paymentBreakdown,
+      itemsSold,
       recentTransactions,
     });
   } catch {
     return NextResponse.json({
       summary: { count: 0, totalRevenue: 0, totalPPN: 0, totalNet: 0 },
       paymentBreakdown: [],
+      itemsSold: [],
       recentTransactions: [],
     });
   }

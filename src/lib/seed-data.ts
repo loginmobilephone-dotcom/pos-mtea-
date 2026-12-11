@@ -1,3 +1,4 @@
+import { verifyPassword } from "@/lib/password";
 import { MENU_ITEMS, TOPPINGS, CATEGORIES, PPN_RATE, SHOP_NAME, SHOP_TAGLINE, SHOP_PHONE } from "@/data/menu";
 
 export const SEED_STORE = {
@@ -84,9 +85,13 @@ export function getSeedToppings() {
   return SEED_TOPPINGS;
 }
 
-export function findSeedUser(username: string, password: string) {
-  const user = SEED_USERS.find((u) => u.username === username && u.password_hash === password);
+export async function findSeedUser(username: string, password: string) {
+  const user = SEED_USERS.find((u) => u.username === username);
   if (!user) return null;
+  
+  const valid = await verifyPassword(password, user.password_hash);
+  if (!valid) return null;
+  
   const store = SEED_STORE;
   return {
     id: user.id,

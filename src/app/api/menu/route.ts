@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { verifyToken } from "@/lib/jwt";
 import { PosSession } from "@/lib/session";
-import { getDb, ensureInit } from "@/lib/init-db";
+import { ensureInit } from "@/lib/init-db";
 import { getSeedMenuItems, getSeedCategories } from "@/lib/seed-data";
+import { dbGet, dbAll, dbRun } from "@/lib/db";
 
 export async function GET(req: Request) {
   const cookieStore = await cookies();
@@ -11,7 +12,7 @@ export async function GET(req: Request) {
   if (!token) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
-  const payload = verifyToken(token);
+  const payload = await verifyToken(token);
   if (!payload) {
     return NextResponse.json({ error: "Session expired" }, { status: 401 });
   }
@@ -21,7 +22,6 @@ export async function GET(req: Request) {
   const categoryId = searchParams.get("categoryId");
   const storeId = searchParams.get("storeId");
 
-  // Determine which store to filter by
   let filterStoreId: string | null = null;
   if (storeId) {
     filterStoreId = storeId;
@@ -31,7 +31,6 @@ export async function GET(req: Request) {
 
   try {
     await ensureInit();
-    const db = getDb();
     let query = `
       SELECT mi.*, c.name as category_name
       FROM menu_items mi
@@ -52,8 +51,7 @@ export async function GET(req: Request) {
 
     query += " ORDER BY c.name, mi.name";
 
-    const items = db.prepare(query).all(...params);
-    db.close();
+    const items = await dbAll(query, params);
     if (items.length > 0) {
       return NextResponse.json(items);
     }
@@ -71,7 +69,26 @@ export async function GET(req: Request) {
       items = items.filter((i) => i.category === cat.name);
     }
   }
-  return NextResponse.json(items);
+  const seedCats = getSeedCategories();
+  const catIdByName = new Map<string, string>(
+    seedCats.map((c: { id: string; name: string }) => [c.name, c.id])
+  );
+  const created_at = new Date().toISOString();
+  return NextResponse.json(
+    items.map((i) => ({
+      id: i.id,
+      store_id: "store_default",
+      category_id: catIdByName.get(i.category) || "",
+      category: i.category,
+      category_name: i.category,
+      name: i.name,
+      price_r: i.priceR,
+      price_l: i.priceL,
+      image_url: i.image || null,
+      is_active: 1,
+      created_at,
+    }))
+  );
 }
 
 export async function POST(req: Request) {
@@ -80,7 +97,7 @@ export async function POST(req: Request) {
   if (!token) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
-  const payload = verifyToken(token);
+  const payload = await verifyToken(token);
   if (!payload) {
     return NextResponse.json({ error: "Session expired" }, { status: 401 });
   }
@@ -90,13 +107,12 @@ export async function POST(req: Request) {
   try {
     const { category_id, name, price_r, price_l, store_id, image_url } = await req.json();
     await ensureInit();
-    const db = getDb();
     const id = "item_" + Date.now();
-    db.prepare(
-      "INSERT INTO menu_items (id, store_id, category_id, name, price_r, price_l, image_url) VALUES (?, ?, ?, ?, ?, ?, ?)"
-    ).run(id, store_id || session.storeId, category_id, name, price_r, price_l, image_url || null);
-    const item = db.prepare("SELECT * FROM menu_items WHERE id = ?").get(id);
-    db.close();
+    await dbRun(
+      "INSERT INTO menu_items (id, store_id, category_id, name, price_r, price_l, image_url) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [id, store_id || session.storeId, category_id, name, price_r, price_l, image_url || null]
+    );
+    const item = await dbGet("SELECT * FROM menu_items WHERE id = ?", [id]);
     return NextResponse.json(item);
   } catch {
     return NextResponse.json({ error: "Database unavailable" }, { status: 500 });

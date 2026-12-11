@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint"
   },
@@ -17,7 +17,8 @@
     "uuid": "^14.0.3"
   },
   "devDependencies": {
-    "@tailwindcss/turbopack": "4.3.3",
+    "@cloudflare/workers-types": "^5.20261209.1",
+    "@tailwindcss/postcss": "^4.3.3",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^20",
     "@types/react": "^19",

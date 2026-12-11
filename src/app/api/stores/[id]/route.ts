@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { verifyToken } from "@/lib/jwt";
-import { getDb, ensureInit } from "@/lib/init-db";
+import { ensureInit } from "@/lib/init-db";
+import { dbGet, dbRun } from "@/lib/db";
 
 export async function PUT(
   req: Request,
@@ -19,13 +20,12 @@ export async function PUT(
   try {
     const { id } = await params;
     await ensureInit();
-    const { name, address, phone, tagline, ppn_rate } = await req.json();
-    const db = getDb();
-    db.prepare(
-      "UPDATE stores SET name = ?, address = ?, phone = ?, tagline = ?, ppn_rate = ? WHERE id = ?"
-    ).run(name, address, phone, tagline, ppn_rate || 0.11, id);
-    const store = db.prepare("SELECT * FROM stores WHERE id = ?").get(id);
-    db.close();
+    const { name, address, phone, tagline, logo_url, ppn_rate } = await req.json();
+    await dbRun(
+      "UPDATE stores SET name = ?, address = ?, phone = ?, tagline = ?, logo_url = ?, ppn_rate = ? WHERE id = ?",
+      [name, address, phone, tagline, logo_url || null, ppn_rate || 0.11, id]
+    );
+    const store = await dbGet("SELECT * FROM stores WHERE id = ?", [id]);
     return NextResponse.json(store);
   } catch {
     return NextResponse.json({ error: "Database unavailable" }, { status: 500 });
@@ -48,9 +48,7 @@ export async function DELETE(
   try {
     const { id } = await params;
     await ensureInit();
-    const db = getDb();
-    db.prepare("UPDATE stores SET is_active = 0 WHERE id = ?").run(id);
-    db.close();
+    await dbRun("UPDATE stores SET is_active = 0 WHERE id = ?", [id]);
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ error: "Database unavailable" }, { status: 500 });
