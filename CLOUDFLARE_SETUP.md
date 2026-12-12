@@ -1,4 +1,4 @@
-# Cloudflare Pages + D1 + R2 Setup Guide
+# Cloudflare Pages + D1 Setup Guide
 
 ## Prerequisites
 1. Cloudflare account
@@ -26,14 +26,7 @@ Copy the `database_id` from the output and update `wrangler.jsonc`:
 ]
 ```
 
-## Step 2: Create R2 Bucket
-
-```bash
-# Create R2 bucket for file uploads
-wrangler r2 bucket create pos-uploads
-```
-
-## Step 3: Run Migrations
+## Step 2: Run Migrations
 
 ```bash
 # Run migrations locally first to test
@@ -45,13 +38,13 @@ wrangler d1 execute pos-db --file=./migrations/0001_initial_schema.sql --remote
 wrangler d1 execute pos-db --file=./migrations/0002_seed_data.sql --remote
 ```
 
-## Step 4: Configure GitHub Secrets
+## Step 3: Configure GitHub Secrets
 
 Go to your GitHub repository Settings → Secrets and variables → Actions and add:
 
 | Secret | Description |
 |--------|-------------|
-| `CLOUDFLARE_API_TOKEN` | Cloudflare API token with Pages, D1, R2 permissions |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare API token with Pages, D1 permissions |
 | `CLOUDFLARE_ACCOUNT_ID` | Your Cloudflare account ID |
 
 ### Creating Cloudflare API Token
@@ -59,8 +52,6 @@ Go to your GitHub repository Settings → Secrets and variables → Actions and 
 2. Create Custom Token with permissions:
    - Account: Cloudflare Pages (Edit)
    - Account: D1 (Edit)
-   - Account: R2 (Edit)
-   - Zone: Zone Settings (Read) - optional for custom domains
 3. Save and copy the token
 
 ### Finding Account ID
@@ -68,24 +59,46 @@ Go to your GitHub repository Settings → Secrets and variables → Actions and 
 2. Select your account
 3. Account ID is in the URL or on the right sidebar
 
-## Step 5: Configure Environment Variables
+## Step 4: Configure Environment Variables (per environment)
 
 In Cloudflare Pages dashboard:
 1. Go to your project → Settings → Environment variables
-2. Add these variables:
+2. Switch between **Production** and **Preview** tabs to set variables separately per environment
 
-| Variable | Value |
-|----------|-------|
-| `JWT_SECRET` | Strong random string (32+ chars) |
-| `NODE_ENV` | `production` |
-| `NEXT_PUBLIC_R2_PUBLIC_URL` | `https://pub-xxxxx.r2.dev` (your R2 public URL) |
+### Build-time variables (available during `npm run build`)
+
+| Variable | Production value | Preview value |
+|----------|-----------------|---------------|
+| `NODE_ENV` | `production` | `production` |
+
+### Runtime variables (must be set per environment)
+
+| Variable | Production value | Preview value |
+|----------|-----------------|---------------|
+| `JWT_SECRET` | Strong random string (32+ chars) | Strong random string (can differ from prod) |
+
+Generate a JWT secret:
+```bash
+openssl rand -base64 32
+```
+
+Use a **different** secret for Production and Preview — they can be changed separately later.
+
+## Step 5: Create Cloudflare Pages project
+
+1. Cloudflare Dashboard → Pages → Create project
+2. Connect Git → select `loginmobilephone-dotcom/pos-mtea-`
+3. Build command: `npm run build`
+4. Build output directory: `.next/standalone`
+5. Add environment variables per the table above
+6. Save and deploy
 
 ## Step 6: Deploy
 
 Push to main branch:
 ```bash
 git add .
-git commit -m "Setup Cloudflare Pages + D1 + R2"
+git commit -m "Setup Cloudflare Pages + D1"
 git push origin main
 ```
 
@@ -97,7 +110,7 @@ GitHub Actions will automatically:
 ## Step 7: Verify Deployment
 
 1. Check GitHub Actions for successful deployment
-2. Visit your Cloudflare Pages URL (e.g., `https://pos-app.pages.dev`)
+2. Visit your Cloudflare Pages URL (e.g., `https://pos-mtea.pages.dev`)
 3. Test login with:
    - Admin: `admin` / `admin123`
    - Kasir: `kasir` / `kasir123`
@@ -108,10 +121,7 @@ GitHub Actions will automatically:
 # Install dependencies
 npm install
 
-# Start local dev server with D1/R2 bindings
-wrangler pages dev .vercel/output/static --binding=DB=pos-db --binding=R2=pos-uploads
-
-# Or use Next.js dev server (uses local SQLite)
+# Start local dev server (uses local SQLite)
 npm run dev
 ```
 
@@ -126,24 +136,7 @@ The app uses these tables:
 - `transactions` - Sales transactions
 - `transaction_items` - Items in each transaction
 - `transaction_toppings` - Toppings on items
-
-## Troubleshooting
-
-### Build fails with "better-sqlite3"
-- Ensure `serverExternalPackages: ["better-sqlite3"]` is in `next.config.ts`
-- Cloudflare Pages uses the D1 adapter, not better-sqlite3
-
-### D1 connection errors
-- Verify `database_id` in `wrangler.jsonc` matches your D1 database
-- Check that GitHub secrets are set correctly
-
-### R2 upload fails
-- Verify bucket name in `wrangler.jsonc` matches created bucket
-- Check `NEXT_PUBLIC_R2_PUBLIC_URL` is set correctly
-
-### Login fails
-- Ensure `JWT_SECRET` is set in Cloudflare Pages environment variables
-- Check that seed users were created via migration 0002
+- `images` - Base64-encoded product images
 
 ## Free Tier Limits
 
@@ -151,7 +144,6 @@ The app uses these tables:
 |----------|-------|
 | Cloudflare Pages | Unlimited requests, bandwidth |
 | D1 Database | 5 GB storage, 5M reads/day |
-| R2 Storage | 10 GB, zero egress fees |
 | Workers | 100,000 requests/day |
 
 These limits are sufficient for demo/client presentation.
