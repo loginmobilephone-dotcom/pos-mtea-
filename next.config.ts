@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: __dirname,
   webpack: (config) => {
     config.resolve.alias["@"] = path.resolve(__dirname, "src");
+    config.resolve.alias["better-sqlite3"] = false;
     return config;
   },
   images: {
