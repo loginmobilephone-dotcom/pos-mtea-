@@ -3,7 +3,7 @@ import fs from "fs";
 import { hashPassword } from "@/lib/password";
 import { getD1Db, setD1Database, type D1Db } from "@/lib/db-d1";
 
-let Database: typeof import("better-sqlite3") | null = null;
+let Database: SqliteDb | null = null;
 
 export type SqliteDb = {
   pragma: (mode: string) => void;
@@ -370,8 +370,9 @@ export async function ensureInit() {
 
   if (!useD1 && !Database) {
     try {
+      // @ts-expect-error - better-sqlite3 is optional, only used for local dev
       const mod = await import("better-sqlite3");
-      Database = (mod.default || mod) as typeof import("better-sqlite3");
+      Database = (mod.default || mod) as SqliteDb;
     } catch {
       Database = null;
     }
