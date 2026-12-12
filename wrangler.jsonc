@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.wrangler.dev/v1/wrangler.json",
   "name": "pos-mtea",
-  "main": "src/worker-entry.ts",
   "compatibility_date": "2024-12-01",
   "pages_build_output_dir": ".next/standalone",
   "d1_databases": [
