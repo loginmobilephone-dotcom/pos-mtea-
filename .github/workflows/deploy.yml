@@ -32,14 +32,11 @@ jobs:
           NODE_ENV: production
 
       - name: Deploy to Cloudflare Pages
-        uses: cloudflare/pages-action@v1
+        uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_DEPLOY }}
           accountId: b8d8956a9b7f4b301f87e6c9602e2044
-          projectName: pos-mtea
-          directory: .open-next-pages
-          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
-          wranglerVersion: "4"
+          command: pages deploy .open-next-pages --project-name=pos-mtea --commit-dirty=true
 
   # Run database migrations after deploy
   migrate:
