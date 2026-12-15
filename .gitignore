@@ -33,6 +33,7 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
 
 # vercel
 .vercel
@@ -55,4 +56,5 @@ id_ed25519*
 *.pem
 /freebuff-sites-build/
 /.open-next/
+/.open-next-pages/
 /.wrangler/

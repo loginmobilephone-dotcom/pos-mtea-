@@ -6,9 +6,11 @@
     "dev": "next dev",
     "postinstall": "node scripts/patch-opennext.mjs",
     "build": "next build --webpack",
+    "build:pages": "npx opennextjs-cloudflare build && node scripts/prepare-pages.mjs",
     "start": "next start",
     "preview": "NEXT_STANDALONE=0 NEXT_DIST_DIR=.next-build next build --webpack && NEXT_STANDALONE=0 NEXT_DIST_DIR=.next-build next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "browserless:example": "node --env-file-if-exists=.env.local scripts/browserless-example.mjs"
   },
   "dependencies": {
     "@cloudflare/workers-types": "^5.20261209.1",
@@ -29,6 +31,7 @@
     "@opennextjs/cloudflare": "1.20.12",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
+    "playwright-core": "1.66.0",
     "wrangler": "4.148.0"
   }
 }
