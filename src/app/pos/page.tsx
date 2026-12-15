@@ -586,7 +586,7 @@ export default function POSPage() {
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 pb-36 lg:grid-cols-12 lg:pb-0">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Catalog */}
         <div className="lg:col-span-8 max-h-[60vh] overflow-y-auto pr-1 lg:max-h-none lg:overflow-visible">
           <CategoryFilter items={filteredItems} onAdd={openCustomization} />
@@ -594,7 +594,7 @@ export default function POSPage() {
 
         {/* Cart */}
         <div className="lg:col-span-4">
-          <div className="fixed bottom-0 left-0 right-0 z-30 flex max-h-[35vh] flex-col gap-3 overflow-y-auto border-t border-slate-200 bg-white p-3 shadow-lg lg:static lg:sticky lg:top-4 lg:z-20 lg:h-[calc(100vh-2rem)] lg:max-h-none lg:overflow-visible lg:border-0 lg:p-0 lg:shadow-none">
+          <div className="z-20 flex h-auto flex-col gap-3 lg:sticky lg:top-4 lg:h-[calc(100vh-2rem)]">
             <div className="min-h-0 flex-1">
               <CartPanel
                 items={cart}
