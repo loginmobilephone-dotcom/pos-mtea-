@@ -35,6 +35,18 @@ if (fs.existsSync(assetsDir)) {
   rm(assetsDir);
 }
 
+// Remove traced local-only data (SQLite db + agent skill symlinks) from the bundle.
+const tracedData = path.join(outDir, "server-functions", "default", "data");
+if (fs.existsSync(tracedData)) {
+  const skillsDir = path.join(tracedData, "skills");
+  if (fs.existsSync(skillsDir)) rm(skillsDir);
+  for (const name of fs.readdirSync(tracedData)) {
+    if (name.startsWith("pos.db")) fs.rmSync(path.join(tracedData, name), { force: true, recursive: true });
+  }
+  // If data dir is now empty, remove it.
+  if (fs.readdirSync(tracedData).length === 0) rm(tracedData);
+}
+
 // Rename worker.js -> _worker.js (Pages Advanced Mode entry point)
 const workerPath = path.join(outDir, "worker.js");
 const workerDest = path.join(outDir, "_worker.js");
