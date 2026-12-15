@@ -2,6 +2,8 @@
 
 import Image from "next/image";
 import { MenuItem, formatRupiah } from "@/data/menu";
+import { getPromoShort, normalizePromo } from "@/lib/promo";
+import { isLowStock, isOutOfStock } from "@/lib/stock";
 
 interface MenuCardProps {
   item: MenuItem;
@@ -9,10 +11,18 @@ interface MenuCardProps {
 }
 
 export default function MenuCard({ item, onAdd }: MenuCardProps) {
+  const out = isOutOfStock(item.stock);
+  const low = isLowStock(item.stock, item.lowStockThreshold);
+
   return (
     <button
       onClick={() => onAdd(item)}
-      className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white text-left shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-green-700/30 hover:shadow-lg hover:shadow-green-900/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-700/40"
+      disabled={out}
+      className={`group flex flex-col overflow-hidden rounded-2xl border bg-white text-left shadow-sm transition duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-700/40 ${
+        out
+          ? "cursor-not-allowed border-slate-200 opacity-60"
+          : "border-slate-200/80 hover:-translate-y-0.5 hover:border-green-700/30 hover:shadow-lg hover:shadow-green-900/5"
+      }`}
     >
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-gradient-to-br from-green-50 to-emerald-50">
         {item.image ? (
@@ -32,6 +42,20 @@ export default function MenuCard({ item, onAdd }: MenuCardProps) {
         <span className="absolute left-2.5 top-2.5 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-green-900 shadow-sm backdrop-blur">
           {item.category}
         </span>
+        {normalizePromo(item.promoType) !== "none" && (
+          <span className="absolute right-2.5 top-2.5 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm">
+            Promo {getPromoShort(normalizePromo(item.promoType))}
+          </span>
+        )}
+        {(out || low) && (
+          <span
+            className={`absolute bottom-2.5 left-2.5 rounded-full px-2 py-0.5 text-[10px] font-bold text-white shadow-sm ${
+              out ? "bg-red-600" : "bg-amber-500"
+            }`}
+          >
+            {out ? "Habis" : `Sisa ${item.stock}`}
+          </span>
+        )}
         <span className="absolute bottom-2.5 right-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-green-900 text-white shadow-md transition group-hover:scale-110">
           <svg
             width="16"

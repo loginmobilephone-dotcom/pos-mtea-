@@ -96,13 +96,38 @@ export async function GET(req: Request) {
               SUM(ti.total) as total
        FROM transaction_items ti
        JOIN transactions t ON ti.transaction_id = t.id
-       ${where}
+       ${where} AND COALESCE(ti.is_voided, 0) = 0
        GROUP BY ti.menu_item_name
        ORDER BY qty DESC, name ASC`,
       params
     )) as { name: string; qty: number; total: number }[];
 
+    let itemVoids = { count: 0, total: 0, replacementTotal: 0 };
+    try {
+      const voidSummary = (await dbGet(
+        `SELECT COUNT(*) as count,
+                COALESCE(SUM(v.item_amount), 0) as total,
+                COALESCE(SUM(v.replacement_amount), 0) as replacement_total
+         FROM transaction_voids v
+         JOIN transactions t ON v.transaction_id = t.id
+         ${where}`,
+        params
+      )) as {
+        count: number;
+        total: number;
+        replacement_total: number;
+      };
+      itemVoids = {
+        count: voidSummary?.count || 0,
+        total: voidSummary?.total || 0,
+        replacementTotal: voidSummary?.replacement_total || 0,
+      };
+    } catch {
+      // Table not available yet
+    }
+
     return NextResponse.json({
+      itemVoids,
       summary: {
         count: summary?.count || 0,
         totalRevenue: summary?.total_revenue || 0,
@@ -123,6 +148,7 @@ export async function GET(req: Request) {
       paymentBreakdown: [],
       itemsSold: [],
       recentTransactions: [],
+      itemVoids: { count: 0, total: 0, replacementTotal: 0 },
     });
   }
 }

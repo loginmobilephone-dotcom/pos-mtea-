@@ -1,6 +1,7 @@
 "use client";
 
 import { formatRupiah } from "@/data/menu";
+import { getPromoShort, normalizePromo } from "@/lib/promo";
 
 interface CartItemProps {
   item: CartItemType;
@@ -24,6 +25,7 @@ type CartItemType = {
   notes?: string;
   total: number;
   toppingNames?: string[];
+  promoType?: import("@/lib/promo").PromoId;
 };
 
 export default function CartItem({
@@ -66,6 +68,11 @@ export default function CartItem({
               <p className="mt-0.5 line-clamp-1 text-[11px] italic text-slate-400">
                 “{item.notes}”
               </p>
+            )}
+            {normalizePromo(item.promoType) !== "none" && (
+              <span className="mt-1 inline-flex w-fit rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 ring-1 ring-inset ring-amber-600/20">
+                Promo {getPromoShort(normalizePromo(item.promoType))}
+              </span>
             )}
           </div>
         </div>

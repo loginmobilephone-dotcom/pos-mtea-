@@ -15,6 +15,7 @@
 
 # next.js
 /.next/
+/.next-build/
 /out/
 
 # production
@@ -52,3 +53,6 @@ Rahasia1234
 Rahasia1234.pub
 id_ed25519*
 *.pem
+/freebuff-sites-build/
+/.open-next/
+/.wrangler/

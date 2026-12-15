@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { PROMOS, normalizePromo, type PromoId } from "@/lib/promo";
 import {
   MenuItem,
   SUGAR_OPTIONS,
@@ -17,6 +18,7 @@ interface CustomizationModalProps {
   onClose: () => void;
   onConfirm: (cartItem: Omit<CartItemType, "id" | "total">) => void;
   toppings?: Array<{ id: string; name: string; price: number }>;
+  menuItems?: MenuItem[];
 }
 
 type CartItemType = {
@@ -32,6 +34,7 @@ type CartItemType = {
   ice?: string;
   notes?: string;
   toppingNames?: string[];
+  promoType?: import("@/lib/promo").PromoId;
 };
 
 const TOPPINGS_FALLBACK = TOPPINGS.map((t) => ({
@@ -46,6 +49,7 @@ export default function CustomizationModal({
   onClose,
   onConfirm,
   toppings = [],
+  menuItems = [],
 }: CustomizationModalProps) {
   const [size, setSize] = useState<"R" | "L">("R");
   const [selectedToppings, setSelectedToppings] = useState<string[]>([]);
@@ -53,6 +57,21 @@ export default function CustomizationModal({
   const [ice, setIce] = useState<string>("Normal");
   const [notes, setNotes] = useState("");
   const [quantity, setQuantity] = useState(1);
+  const [promoType, setPromoType] = useState<PromoId>(
+    normalizePromo(item.promoType)
+  );
+  const [freeItemId, setFreeItemId] = useState<string>(item.id);
+
+  useEffect(() => {
+    setPromoType(normalizePromo(item.promoType));
+    setFreeItemId(item.id);
+    setQuantity(1);
+    setSize("R");
+    setSelectedToppings([]);
+    setSugar("Normal");
+    setIce("Normal");
+    setNotes("");
+  }, [item]);
 
   const availableToppings = toppings.length > 0 ? toppings : TOPPINGS_FALLBACK;
 
@@ -85,6 +104,7 @@ export default function CustomizationModal({
       toppings: selectedToppings,
       toppingPrice: toppingUnit,
       quantity,
+      promoType,
       toppingNames: selectedToppings.map((t) => {
         const found = availableToppings.find((tp) => tp.id === t);
         return found ? found.name : t;
@@ -93,6 +113,24 @@ export default function CustomizationModal({
       ...(ice && { ice }),
       ...(notes && { notes }),
     });
+
+    // For buy-N-get-1 promos, add the chosen free item as a separate line.
+    if (promoType === "bogo" || promoType === "b2g1") {
+      const freeMenu = menuItems.find((m) => m.id === freeItemId) || item;
+      onConfirm({
+        menuItemId: freeMenu.id,
+        name: freeMenu.name + " (Gratis)",
+        category: freeMenu.category,
+        size,
+        basePrice: 0,
+        toppings: [],
+        toppingPrice: 0,
+        quantity: 1,
+        promoType: "none",
+        toppingNames: [],
+      });
+    }
+
     onClose();
   };
 
@@ -197,6 +235,42 @@ export default function CustomizationModal({
             })}
           </div>
         </div>
+
+        <div>
+          <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Promo
+          </label>
+          <select
+            value={promoType}
+            onChange={(e) => setPromoType(normalizePromo(e.target.value))}
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-green-700 focus:ring-2 focus:ring-green-700/20"
+          >
+            {PROMOS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {(promoType === "bogo" || promoType === "b2g1") && (
+          <div>
+            <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Item Gratis
+            </label>
+            <select
+              value={freeItemId}
+              onChange={(e) => setFreeItemId(e.target.value)}
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-green-700 focus:ring-2 focus:ring-green-700/20"
+            >
+              {menuItems.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <div>

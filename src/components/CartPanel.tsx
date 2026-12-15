@@ -30,6 +30,7 @@ interface CartPanelProps {
   netAmount: number;
   grandTotal: number;
   toppingMap?: Record<string, string>;
+  discount: number;
 }
 
 export default function CartPanel({
@@ -41,6 +42,7 @@ export default function CartPanel({
   netAmount,
   grandTotal,
   toppingMap,
+  discount,
 }: CartPanelProps) {
   const handleQtyChange = useCallback(
     (id: string, delta: number) => {
@@ -99,6 +101,12 @@ export default function CartPanel({
               {formatRupiah(subtotal)}
             </span>
           </div>
+          {discount > 0 && (
+            <div className="flex justify-between text-emerald-700">
+              <span>Diskon promo menu</span>
+              <span className="font-medium">-{formatRupiah(discount)}</span>
+            </div>
+          )}
           <div className="flex justify-between">
             <span>PPN 11% (termasuk)</span>
             <span className="font-medium text-slate-700">

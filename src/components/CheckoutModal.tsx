@@ -87,7 +87,7 @@ export default function CheckoutModal({
                 : "cursor-not-allowed bg-slate-300"
             }`}
           >
-            Bayar &amp; Cetak Struk
+            Bayar &amp; Cetak
           </button>
         </div>
       }

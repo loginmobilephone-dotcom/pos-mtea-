@@ -95,6 +95,7 @@ export async function findSeedUser(username: string, password: string) {
   const store = SEED_STORE;
   return {
     id: user.id,
+    userId: user.id,
     storeId: user.store_id,
     storeName: store.name,
     username: user.username,

@@ -59,6 +59,7 @@ function getLocalDb(): SqliteDb {
 }
 
 export function getDb(): UnifiedDb {
+  bindWorkerDatabase();
   if (useD1) {
     return getD1Db();
   }
@@ -66,6 +67,11 @@ export function getDb(): UnifiedDb {
 }
 
 export let initialized = false;
+let initError: string | null = null;
+
+export function getInitError() {
+  return initError;
+}
 
 async function runSchema(db: UnifiedDb) {
   const schema = `
@@ -108,6 +114,9 @@ async function runSchema(db: UnifiedDb) {
       price_r INTEGER NOT NULL,
       price_l INTEGER NOT NULL,
       image_url TEXT,
+      promo_type TEXT DEFAULT 'none',
+      stock INTEGER,
+      low_stock_threshold INTEGER DEFAULT 5,
       is_active INTEGER DEFAULT 1,
       created_at TEXT DEFAULT (datetime('now')),
       FOREIGN KEY (store_id) REFERENCES stores(id),
@@ -131,6 +140,7 @@ async function runSchema(db: UnifiedDb) {
       order_mode TEXT NOT NULL,
       payment_method TEXT NOT NULL,
       subtotal INTEGER NOT NULL,
+      discount_amount INTEGER DEFAULT 0,
       ppn_amount INTEGER NOT NULL,
       net_amount INTEGER NOT NULL,
       grand_total INTEGER NOT NULL,
@@ -157,6 +167,11 @@ async function runSchema(db: UnifiedDb) {
       sugar TEXT,
       ice TEXT,
       notes TEXT,
+      is_voided INTEGER DEFAULT 0,
+      void_reason TEXT,
+      voided_at TEXT,
+      promo_type TEXT DEFAULT 'none',
+      linked_item_id TEXT,
       FOREIGN KEY (transaction_id) REFERENCES transactions(id),
       FOREIGN KEY (menu_item_id) REFERENCES menu_items(id)
     );
@@ -171,6 +186,23 @@ async function runSchema(db: UnifiedDb) {
       FOREIGN KEY (topping_id) REFERENCES toppings(id)
     );
 
+    CREATE TABLE IF NOT EXISTS transaction_voids (
+      id TEXT PRIMARY KEY,
+      store_id TEXT NOT NULL,
+      transaction_id TEXT NOT NULL,
+      transaction_item_id TEXT,
+      user_id TEXT NOT NULL,
+      item_name TEXT,
+      quantity INTEGER DEFAULT 0,
+      item_amount INTEGER DEFAULT 0,
+      reason TEXT,
+      replacement_item_id TEXT,
+      replacement_name TEXT,
+      replacement_amount INTEGER DEFAULT 0,
+      difference_amount INTEGER DEFAULT 0,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS images (
       id TEXT PRIMARY KEY,
       filename TEXT NOT NULL,
@@ -178,6 +210,19 @@ async function runSchema(db: UnifiedDb) {
       data_base64 TEXT NOT NULL,
       created_at TEXT DEFAULT (datetime('now'))
     );
+
+    CREATE INDEX IF NOT EXISTS idx_menu_items_store_id ON menu_items(store_id);
+    CREATE INDEX IF NOT EXISTS idx_menu_items_category_id ON menu_items(category_id);
+    CREATE INDEX IF NOT EXISTS idx_menu_items_is_active ON menu_items(is_active);
+    CREATE INDEX IF NOT EXISTS idx_transactions_store_id ON transactions(store_id);
+    CREATE INDEX IF NOT EXISTS idx_transactions_user_id ON transactions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_transactions_created_at ON transactions(created_at);
+    CREATE INDEX IF NOT EXISTS idx_transaction_items_transaction_id ON transaction_items(transaction_id);
+    CREATE INDEX IF NOT EXISTS idx_transaction_toppings_transaction_item_id ON transaction_toppings(transaction_item_id);
+    CREATE INDEX IF NOT EXISTS idx_categories_store_id ON categories(store_id);
+    CREATE INDEX IF NOT EXISTS idx_toppings_store_id ON toppings(store_id);
+    CREATE INDEX IF NOT EXISTS idx_users_store_id ON users(store_id);
+    CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
   `;
 
   if (useD1) {
@@ -185,11 +230,8 @@ async function runSchema(db: UnifiedDb) {
     const statements = schema.split(";").filter((s) => s.trim());
     for (const stmt of statements) {
       if (stmt.trim()) {
-        try {
-          d1Db.exec(stmt);
-        } catch {
-          // Ignore errors for already existing tables
-        }
+        // D1 splits exec() input on newlines, so keep each statement on one line.
+        await d1Db.exec(stmt.replace(/\s+/g, " ").trim());
       }
     }
   } else {
@@ -218,6 +260,10 @@ async function runMigrations(db: UnifiedDb) {
       if (!hasCustomerPhone) {
         await d1Db.prepare("ALTER TABLE transactions ADD COLUMN customer_phone TEXT").run();
       }
+      const hasDiscount = txColumns.some((c) => c.name === "discount_amount");
+      if (!hasDiscount) {
+        await d1Db.prepare("ALTER TABLE transactions ADD COLUMN discount_amount INTEGER DEFAULT 0").run();
+      }
     } catch {
       // Ignore migration errors
     }
@@ -230,6 +276,40 @@ async function runMigrations(db: UnifiedDb) {
       const hasImage = miColumns.some((c) => c.name === "image_url");
       if (!hasImage) {
         await d1Db.prepare("ALTER TABLE menu_items ADD COLUMN image_url TEXT").run();
+      }
+      const hasPromo = miColumns.some((c) => c.name === "promo_type");
+      if (!hasPromo) {
+        await d1Db.prepare("ALTER TABLE menu_items ADD COLUMN promo_type TEXT DEFAULT 'none'").run();
+      }
+      if (!miColumns.some((c) => c.name === "stock")) {
+        await d1Db.prepare("ALTER TABLE menu_items ADD COLUMN stock INTEGER").run();
+      }
+      if (!miColumns.some((c) => c.name === "low_stock_threshold")) {
+        await d1Db.prepare("ALTER TABLE menu_items ADD COLUMN low_stock_threshold INTEGER DEFAULT 5").run();
+      }
+    } catch {
+      // Ignore migration errors
+    }
+
+    // Check and add void columns to transaction_items
+    try {
+      const tiColumns = await d1Db
+        .prepare("PRAGMA table_info(transaction_items)")
+        .all() as { name: string }[];
+      if (!tiColumns.some((c) => c.name === "is_voided")) {
+        await d1Db.prepare("ALTER TABLE transaction_items ADD COLUMN is_voided INTEGER DEFAULT 0").run();
+      }
+      if (!tiColumns.some((c) => c.name === "void_reason")) {
+        await d1Db.prepare("ALTER TABLE transaction_items ADD COLUMN void_reason TEXT").run();
+      }
+      if (!tiColumns.some((c) => c.name === "voided_at")) {
+        await d1Db.prepare("ALTER TABLE transaction_items ADD COLUMN voided_at TEXT").run();
+      }
+      if (!tiColumns.some((c) => c.name === "promo_type")) {
+        await d1Db.prepare("ALTER TABLE transaction_items ADD COLUMN promo_type TEXT DEFAULT 'none'").run();
+      }
+      if (!tiColumns.some((c) => c.name === "linked_item_id")) {
+        await d1Db.prepare("ALTER TABLE transaction_items ADD COLUMN linked_item_id TEXT").run();
       }
     } catch {
       // Ignore migration errors
@@ -255,6 +335,11 @@ async function runMigrations(db: UnifiedDb) {
       sqliteDb.prepare("ALTER TABLE transactions ADD COLUMN customer_phone TEXT").run();
     }
 
+    const hasDiscount = txColumns.some((c) => c.name === "discount_amount");
+    if (!hasDiscount) {
+      sqliteDb.prepare("ALTER TABLE transactions ADD COLUMN discount_amount INTEGER DEFAULT 0").run();
+    }
+
     // Migration: add image_url column to existing menu_items table
     const miColumns = sqliteDb
       .prepare("PRAGMA table_info(menu_items)")
@@ -262,6 +347,38 @@ async function runMigrations(db: UnifiedDb) {
     const hasImage = miColumns.some((c) => c.name === "image_url");
     if (!hasImage) {
       sqliteDb.prepare("ALTER TABLE menu_items ADD COLUMN image_url TEXT").run();
+    }
+
+    const hasPromo = miColumns.some((c) => c.name === "promo_type");
+    if (!hasPromo) {
+      sqliteDb.prepare("ALTER TABLE menu_items ADD COLUMN promo_type TEXT DEFAULT 'none'").run();
+    }
+
+    if (!miColumns.some((c) => c.name === "stock")) {
+      sqliteDb.prepare("ALTER TABLE menu_items ADD COLUMN stock INTEGER").run();
+    }
+    if (!miColumns.some((c) => c.name === "low_stock_threshold")) {
+      sqliteDb.prepare("ALTER TABLE menu_items ADD COLUMN low_stock_threshold INTEGER DEFAULT 5").run();
+    }
+
+    // Migration: add void columns to existing transaction_items table
+    const tiColumns = sqliteDb
+      .prepare("PRAGMA table_info(transaction_items)")
+      .all() as { name: string }[];
+    if (!tiColumns.some((c) => c.name === "is_voided")) {
+      sqliteDb.prepare("ALTER TABLE transaction_items ADD COLUMN is_voided INTEGER DEFAULT 0").run();
+    }
+    if (!tiColumns.some((c) => c.name === "void_reason")) {
+      sqliteDb.prepare("ALTER TABLE transaction_items ADD COLUMN void_reason TEXT").run();
+    }
+    if (!tiColumns.some((c) => c.name === "voided_at")) {
+      sqliteDb.prepare("ALTER TABLE transaction_items ADD COLUMN voided_at TEXT").run();
+    }
+    if (!tiColumns.some((c) => c.name === "promo_type")) {
+      sqliteDb.prepare("ALTER TABLE transaction_items ADD COLUMN promo_type TEXT DEFAULT 'none'").run();
+    }
+    if (!tiColumns.some((c) => c.name === "linked_item_id")) {
+      sqliteDb.prepare("ALTER TABLE transaction_items ADD COLUMN linked_item_id TEXT").run();
     }
   }
 }
@@ -285,42 +402,52 @@ async function seedData(db: UnifiedDb) {
     }
   };
 
-  const storeCount = (await get("SELECT COUNT(*) as cnt FROM stores", [])) as { cnt: number };
+  const count = async (table: string) =>
+    ((await get(`SELECT COUNT(*) as cnt FROM ${table}`, [])) as { cnt: number }).cnt;
 
-  if (storeCount.cnt === 0) {
+  if ((await count("stores")) === 0) {
     await run(
       "INSERT INTO stores (id, name, address, phone, tagline, logo_url, ppn_rate) VALUES (?, ?, ?, ?, ?, ?, ?)",
       [storeId, "M - Tea For Every Mood", "", "+62 0123 4567 890", "TEA FOR EVERY MOOD", "", 0.11]
     );
+  }
 
+  if ((await count("users")) === 0) {
     await run(
       "INSERT INTO users (id, store_id, username, password_hash, role) VALUES (?, ?, ?, ?, ?)",
-      ["user_admin", storeId, "admin", hashPassword("admin123"), "admin"]
+      ["user_admin", storeId, "admin", await hashPassword("admin123"), "admin"]
     );
 
     await run(
       "INSERT INTO users (id, store_id, username, password_hash, role) VALUES (?, ?, ?, ?, ?)",
-      ["user_kasir", storeId, "kasir", hashPassword("kasir123"), "kasir"]
+      ["user_kasir", storeId, "kasir", await hashPassword("kasir123"), "kasir"]
     );
+  }
 
-    const categories = [
-      "Original Tea", "Latte", "High Fruit Tea", "Fruit Tea",
-      "Yogurt Tea", "Milk Tea",
-    ];
-    const catIds: Record<string, string> = {};
+  const categories = [
+    "Original Tea", "Latte", "High Fruit Tea", "Fruit Tea",
+    "Yogurt Tea", "Milk Tea",
+  ];
+  const catIds: Record<string, string> = {};
+  for (const catName of categories) {
+    catIds[catName] = "cat_" + catName.toLowerCase().replace(/\s+/g, "_");
+  }
+
+  if ((await count("categories")) === 0) {
     for (const catName of categories) {
-      const catId = "cat_" + catName.toLowerCase().replace(/\s+/g, "_");
-      catIds[catName] = catId;
       await run(
         "INSERT INTO categories (id, store_id, name) VALUES (?, ?, ?)",
-        [catId, storeId, catName]
+        [catIds[catName], storeId, catName]
       );
     }
+  }
 
-    const toppingNames = [
-      "Original Bubble", "Egg Pudding", "Grass Jelly", "Rainbow Jelly",
-      "Popping Pearls", "Redbean",
-    ];
+  const toppingNames = [
+    "Original Bubble", "Egg Pudding", "Grass Jelly", "Rainbow Jelly",
+    "Popping Pearls", "Redbean",
+  ];
+
+  if ((await count("toppings")) === 0) {
     for (const toppingName of toppingNames) {
       const topId = "top_" + toppingName.toLowerCase().replace(/\s+/g, "_");
       await run(
@@ -328,33 +455,35 @@ async function seedData(db: UnifiedDb) {
         [topId, storeId, toppingName, 5000]
       );
     }
+  }
 
-    const menuItems: Array<{
-      name: string;
-      category: string;
-      priceR: number;
-      priceL: number;
-    }> = [
-      { name: "Black Ice Tea", category: "Original Tea", priceR: 12000, priceL: 15000 },
-      { name: "Jasmine Ice Tea", category: "Original Tea", priceR: 15000, priceL: 18000 },
-      { name: "Oolong Ice Tea", category: "Original Tea", priceR: 15000, priceL: 18000 },
-      { name: "Milk Latte Bubble", category: "Latte", priceR: 25000, priceL: 28000 },
-      { name: "Matcha Latte Red Bean", category: "Latte", priceR: 28000, priceL: 31000 },
-      { name: "Sweet Summer Tea", category: "High Fruit Tea", priceR: 22000, priceL: 25000 },
-      { name: "Passion Fruit Ice Tea", category: "Fruit Tea", priceR: 18000, priceL: 21000 },
-      { name: "Strawberry Ice Tea", category: "Fruit Tea", priceR: 21000, priceL: 24000 },
-      { name: "Mango Ice Tea", category: "Fruit Tea", priceR: 21000, priceL: 24000 },
-      { name: "Yogurt Black Tea", category: "Yogurt Tea", priceR: 18000, priceL: 21000 },
-      { name: "Yogurt Green Tea", category: "Yogurt Tea", priceR: 18000, priceL: 21000 },
-      { name: "Yogurt Oolong Tea", category: "Yogurt Tea", priceR: 18000, priceL: 21000 },
-      { name: "Original Milk Tea", category: "Milk Tea", priceR: 15000, priceL: 18000 },
-      { name: "Jasmine Milk Tea", category: "Milk Tea", priceR: 18000, priceL: 21000 },
-      { name: "Oolong Milk Tea", category: "Milk Tea", priceR: 18000, priceL: 21000 },
-      { name: "Taro Milk Tea", category: "Milk Tea", priceR: 21000, priceL: 24000 },
-      { name: "Honeydew Milk Tea", category: "Milk Tea", priceR: 21000, priceL: 24000 },
-      { name: "Chocolate Milk Tea", category: "Milk Tea", priceR: 21000, priceL: 24000 },
-    ];
+  const menuItems: Array<{
+    name: string;
+    category: string;
+    priceR: number;
+    priceL: number;
+  }> = [
+    { name: "Black Ice Tea", category: "Original Tea", priceR: 12000, priceL: 15000 },
+    { name: "Jasmine Ice Tea", category: "Original Tea", priceR: 15000, priceL: 18000 },
+    { name: "Oolong Ice Tea", category: "Original Tea", priceR: 15000, priceL: 18000 },
+    { name: "Milk Latte Bubble", category: "Latte", priceR: 25000, priceL: 28000 },
+    { name: "Matcha Latte Red Bean", category: "Latte", priceR: 28000, priceL: 31000 },
+    { name: "Sweet Summer Tea", category: "High Fruit Tea", priceR: 22000, priceL: 25000 },
+    { name: "Passion Fruit Ice Tea", category: "Fruit Tea", priceR: 18000, priceL: 21000 },
+    { name: "Strawberry Ice Tea", category: "Fruit Tea", priceR: 21000, priceL: 24000 },
+    { name: "Mango Ice Tea", category: "Fruit Tea", priceR: 21000, priceL: 24000 },
+    { name: "Yogurt Black Tea", category: "Yogurt Tea", priceR: 18000, priceL: 21000 },
+    { name: "Yogurt Green Tea", category: "Yogurt Tea", priceR: 18000, priceL: 21000 },
+    { name: "Yogurt Oolong Tea", category: "Yogurt Tea", priceR: 18000, priceL: 21000 },
+    { name: "Original Milk Tea", category: "Milk Tea", priceR: 15000, priceL: 18000 },
+    { name: "Jasmine Milk Tea", category: "Milk Tea", priceR: 18000, priceL: 21000 },
+    { name: "Oolong Milk Tea", category: "Milk Tea", priceR: 18000, priceL: 21000 },
+    { name: "Taro Milk Tea", category: "Milk Tea", priceR: 21000, priceL: 24000 },
+    { name: "Honeydew Milk Tea", category: "Milk Tea", priceR: 21000, priceL: 24000 },
+    { name: "Chocolate Milk Tea", category: "Milk Tea", priceR: 21000, priceL: 24000 },
+  ];
 
+  if ((await count("menu_items")) === 0) {
     for (const item of menuItems) {
       const itemId = "item_" + item.name.toLowerCase().replace(/\s+/g, "_");
       await run(
@@ -365,7 +494,19 @@ async function seedData(db: UnifiedDb) {
   }
 }
 
+function bindWorkerDatabase() {
+  if (useD1) return;
+  // OpenNext stores the Cloudflare context on a global symbol, so we can
+  // read the D1 binding without importing the adapter into every route.
+  const context = (globalThis as Record<symbol, { env?: { DB?: unknown } } | undefined>)[
+    Symbol.for("__cloudflare-context__")
+  ];
+  const binding = context?.env?.DB;
+  if (binding) setD1Binding(binding);
+}
+
 export async function ensureInit() {
+  bindWorkerDatabase();
   if (initialized) return;
 
   if (!useD1 && !Database) {
@@ -393,8 +534,8 @@ export async function ensureInit() {
     await runSchema(db);
     await runMigrations(db);
     await seedData(db);
-  } catch {
-    // DB init failed, seed data will be used as fallback
+  } catch (error) {
+    initError = error instanceof Error ? error.message : String(error);
   }
   initialized = true;
 }

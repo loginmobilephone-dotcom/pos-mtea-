@@ -2,7 +2,7 @@ import type { D1Database } from "@cloudflare/workers-types";
 
 export interface D1Db {
   prepare: (sql: string) => D1PreparedStatementWrapper;
-  exec: (sql: string) => void;
+  exec: (sql: string) => Promise<void>;
   close: () => void;
   open: boolean;
   pragma: (mode: string) => void;
@@ -82,8 +82,8 @@ export function getD1Db(): D1Db {
       const stmt = d1Instance!.prepare(sql);
       return wrapStatement(stmt);
     },
-    exec: (sql: string) => {
-      d1Instance!.exec(sql);
+    exec: async (sql: string) => {
+      await d1Instance!.exec(sql);
     },
     close: () => {
       if (dbInstance) {

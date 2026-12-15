@@ -68,7 +68,7 @@ export async function dbExec(sql: string): Promise<void> {
   const db = getDb();
   if (isUsingD1()) {
     const d1Db = db as import("@/lib/db-d1").D1Db;
-    d1Db.exec(sql);
+    await d1Db.exec(sql);
   } else {
     const sqliteDb = db as import("@/lib/init-db").SqliteDb;
     sqliteDb.exec(sql);

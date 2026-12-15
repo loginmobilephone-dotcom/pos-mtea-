@@ -2,6 +2,8 @@ export type ReportTx = {
   id: string;
   payment_method: string;
   order_mode?: string;
+  subtotal?: number;
+  discount_amount?: number;
   grand_total: number;
   ppn_amount: number;
   net_amount: number;
@@ -54,6 +56,7 @@ export function buildSalesReportLines(opts: {
   const voided = transactions.filter((t) => t.is_voided);
 
   const revenue = active.reduce((s, t) => s + t.grand_total, 0);
+  const discount = active.reduce((s, t) => s + (t.discount_amount || 0), 0);
   const ppn = active.reduce((s, t) => s + t.ppn_amount, 0);
   const net = active.reduce((s, t) => s + t.net_amount, 0);
   const avg = active.length > 0 ? Math.round(revenue / active.length) : 0;
@@ -106,6 +109,7 @@ export function buildSalesReportLines(opts: {
 
   L.push(row("Jml Transaksi", String(active.length)));
   L.push(row("Omzet", money(revenue)));
+  if (discount > 0) L.push(row("Diskon Promo", "-" + money(discount)));
   L.push(row("PPN (termasuk)", money(ppn)));
   L.push(row("Omzet Bersih", money(net)));
   L.push(row("Rata-rata", money(avg)));

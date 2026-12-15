@@ -5,6 +5,8 @@ import { PosSession } from "@/lib/session";
 import { ensureInit } from "@/lib/init-db";
 import { getSeedMenuItems, getSeedCategories } from "@/lib/seed-data";
 import { dbGet, dbAll, dbRun } from "@/lib/db";
+import { normalizePromo } from "@/lib/promo";
+import { normalizeLowStockThreshold, normalizeStock } from "@/lib/stock";
 
 export async function GET(req: Request) {
   const cookieStore = await cookies();
@@ -21,6 +23,9 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const categoryId = searchParams.get("categoryId");
   const storeId = searchParams.get("storeId");
+  // Menu management needs out-of-stock and inactive items too.
+  const includeInactive =
+    searchParams.get("includeInactive") === "1" && session.role === "admin";
 
   let filterStoreId: string | null = null;
   if (storeId) {
@@ -35,9 +40,13 @@ export async function GET(req: Request) {
       SELECT mi.*, c.name as category_name
       FROM menu_items mi
       JOIN categories c ON mi.category_id = c.id
-      WHERE mi.is_active = 1
+      WHERE 1=1
     `;
     const params: (string | number)[] = [];
+
+    if (!includeInactive) {
+      query += " AND mi.is_active = 1";
+    }
 
     if (filterStoreId) {
       query += " AND mi.store_id = ?";
@@ -85,6 +94,8 @@ export async function GET(req: Request) {
       price_r: i.priceR,
       price_l: i.priceL,
       image_url: i.image || null,
+      stock: null,
+      low_stock_threshold: 5,
       is_active: 1,
       created_at,
     }))
@@ -105,12 +116,35 @@ export async function POST(req: Request) {
   const session = payload as PosSession;
 
   try {
-    const { category_id, name, price_r, price_l, store_id, image_url } = await req.json();
+    const {
+      category_id,
+      name,
+      price_r,
+      price_l,
+      store_id,
+      image_url,
+      promo_type,
+      stock,
+      low_stock_threshold,
+    } = await req.json();
     await ensureInit();
     const id = "item_" + Date.now();
+    const stockValue = normalizeStock(stock);
     await dbRun(
-      "INSERT INTO menu_items (id, store_id, category_id, name, price_r, price_l, image_url) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      [id, store_id || session.storeId, category_id, name, price_r, price_l, image_url || null]
+      "INSERT INTO menu_items (id, store_id, category_id, name, price_r, price_l, image_url, promo_type, stock, low_stock_threshold, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [
+        id,
+        store_id || session.storeId,
+        category_id,
+        name,
+        price_r,
+        price_l,
+        image_url || null,
+        normalizePromo(promo_type),
+        stockValue,
+        normalizeLowStockThreshold(low_stock_threshold),
+        stockValue === 0 ? 0 : 1,
+      ]
     );
     const item = await dbGet("SELECT * FROM menu_items WHERE id = ?", [id]);
     return NextResponse.json(item);

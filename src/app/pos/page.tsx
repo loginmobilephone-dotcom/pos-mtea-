@@ -11,6 +11,14 @@ import Receipt from "@/components/Receipt";
 import TransactionHistory from "@/components/TransactionHistory";
 import Loader from "@/components/ui/Loader";
 import { getOpenShift } from "@/lib/shift";
+import { calculateMenuPromoDiscount, normalizePromo, PromoId } from "@/lib/promo";
+import { isLowStock } from "@/lib/stock";
+import { buildReceiptLines, buildStickerLabels } from "@/lib/receipt-lines";
+import {
+  openPrintWindow,
+  printReceiptInWindow,
+  printStickersInWindow,
+} from "@/lib/print";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -24,6 +32,9 @@ type MenuItemData = {
   price_r: number;
   price_l: number;
   image_url: string | null;
+  promo_type?: string;
+  stock?: number | null;
+  low_stock_threshold?: number;
   is_active: number;
   created_at: string;
   priceR?: number;
@@ -45,6 +56,7 @@ type CartItemType = {
   notes?: string;
   total: number;
   toppingNames?: string[];
+  promoType?: PromoId;
 };
 
 type UserSession = {
@@ -58,6 +70,7 @@ type UserSession = {
 type ReceiptData = {
   items: CartItemType[];
   subtotal: number;
+  discount: number;
   ppnAmount: number;
   netAmount: number;
   grandTotal: number;
@@ -77,6 +90,7 @@ type TransactionListItem = {
   order_mode: string;
   payment_method: string;
   subtotal: number;
+  discount_amount?: number;
   ppn_amount: number;
   net_amount: number;
   grand_total: number;
@@ -162,6 +176,9 @@ export default function POSPage() {
               priceR: item.priceR ?? item.price_r,
               priceL: item.priceL ?? item.price_l,
               image: item.image_url || undefined,
+              promoType: normalizePromo(item.promo_type),
+              stock: item.stock ?? null,
+              lowStockThreshold: item.low_stock_threshold ?? 5,
             })
           );
           setMenuItems(transformed);
@@ -233,17 +250,26 @@ export default function POSPage() {
     );
   }, [menuItems, search]);
 
+  const lowStockItems = useMemo(
+    () => menuItems.filter((item) => isLowStock(item.stock, item.lowStockThreshold)),
+    [menuItems]
+  );
+
   const subtotal = useMemo(
     () => cart.reduce((sum, item) => sum + item.total, 0),
     [cart]
   );
 
+  const discount = useMemo(() => calculateMenuPromoDiscount(cart), [cart]);
+
+  const payable = subtotal - discount;
+
   const ppnAmount = useMemo(
-    () => Math.round((subtotal / (1 + PPN_RATE)) * PPN_RATE),
-    [subtotal]
+    () => Math.round((payable / (1 + PPN_RATE)) * PPN_RATE),
+    [payable]
   );
 
-  const netAmount = useMemo(() => subtotal - ppnAmount, [subtotal, ppnAmount]);
+  const netAmount = useMemo(() => payable - ppnAmount, [payable, ppnAmount]);
 
   const addToCart = useCallback(
     (cartItem: Omit<CartItemType, "id" | "total">) => {
@@ -291,8 +317,20 @@ export default function POSPage() {
     customerName?: string;
     customerPhone?: string;
   }) => {
-    const ppn = Math.round((subtotal / (1 + PPN_RATE)) * PPN_RATE);
-    const net = subtotal - ppn;
+    // Open both print windows inside the click so popups are not blocked.
+    const stickerWindow = openPrintWindow({
+      width: 400,
+      height: 360,
+      name: "mtea_sticker",
+    });
+    const receiptWindow = openPrintWindow({
+      width: 380,
+      height: 640,
+      name: "mtea_receipt",
+    });
+
+    const ppn = Math.round((payable / (1 + PPN_RATE)) * PPN_RATE);
+    const net = payable - ppn;
 
     const snapshot = [...cart];
 
@@ -313,29 +351,63 @@ export default function POSPage() {
             ice: item.ice,
             notes: item.notes,
             total: item.total,
+            promoType: item.promoType,
           })),
           orderMode: data.orderMode,
           paymentMethod: data.paymentMethod,
           cashAmount: data.cashAmount,
           changeAmount: data.change,
           subtotal,
+          discountAmount: discount,
           ppnAmount: ppn,
           netAmount: net,
-          grandTotal: subtotal,
+          grandTotal: payable,
           customerName: data.customerName,
           customerPhone: data.customerPhone,
         }),
       });
 
-      if (!res.ok) throw new Error("Gagal menyimpan transaksi");
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.error || "Gagal menyimpan transaksi");
+      }
       const tx = await res.json();
+
+      const printData = {
+        transactionId: tx.id,
+        date: new Date(),
+        orderMode: data.orderMode,
+        customerName: data.customerName,
+        customerPhone: data.customerPhone,
+        items: snapshot,
+        subtotal,
+        discount,
+        ppnAmount: ppn,
+        netAmount: net,
+        grandTotal: payable,
+        paymentMethod: data.paymentMethod,
+        cashAmount: data.cashAmount,
+        change: data.change,
+      };
+
+      printStickersInWindow(
+        stickerWindow,
+        "Label Gelas",
+        buildStickerLabels(printData)
+      );
+      printReceiptInWindow(
+        receiptWindow,
+        "Struk Pembelian",
+        buildReceiptLines(printData)
+      );
 
       setReceiptData({
         items: snapshot,
         subtotal,
+        discount,
         ppnAmount: ppn,
         netAmount: net,
-        grandTotal: subtotal,
+        grandTotal: payable,
         orderMode: data.orderMode,
         paymentMethod: data.paymentMethod,
         cashAmount: data.cashAmount,
@@ -356,7 +428,7 @@ export default function POSPage() {
         subtotal,
         ppn_amount: ppn,
         net_amount: net,
-        grand_total: subtotal,
+        grand_total: payable,
         cash_amount: data.cashAmount,
         change_amount: data.change,
         is_voided: 0,
@@ -394,21 +466,10 @@ export default function POSPage() {
           JSON.stringify([newTx, ...transactions])
         );
       } catch {}
-
-      try {
-        const txRes = await fetch("/api/transactions");
-        if (txRes.ok) {
-          const apiData = await txRes.json();
-          if (apiData && apiData.length > 0) {
-            setTransactions(apiData);
-            try {
-              localStorage.setItem(TX_STORAGE_KEY, JSON.stringify(apiData));
-            } catch {}
-          }
-        }
-      } catch {}
     } catch (err) {
-      alert("Gagal menyimpan transaksi: " + err);
+      stickerWindow?.close();
+      receiptWindow?.close();
+      alert(err instanceof Error ? err.message : "Gagal menyimpan transaksi");
     }
   };
 
@@ -494,6 +555,13 @@ export default function POSPage() {
         </div>
       )}
 
+      {lowStockItems.length > 0 && (
+        <div className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <span className="font-semibold">Stok tipis:</span>{" "}
+          {lowStockItems.map((item) => `${item.name} (${item.stock})`).join(", ")}
+        </div>
+      )}
+
       {/* Search */}
       <div className="relative mb-5">
         <svg
@@ -518,15 +586,15 @@ export default function POSPage() {
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-6 pb-36 lg:grid-cols-12 lg:pb-0">
         {/* Catalog */}
-        <div className="lg:col-span-8">
+        <div className="lg:col-span-8 max-h-[60vh] overflow-y-auto pr-1 lg:max-h-none lg:overflow-visible">
           <CategoryFilter items={filteredItems} onAdd={openCustomization} />
         </div>
 
         {/* Cart */}
         <div className="lg:col-span-4">
-          <div className="lg:sticky lg:top-4 flex h-[calc(100vh-2rem)] flex-col gap-3">
+          <div className="fixed bottom-0 left-0 right-0 z-30 flex max-h-[35vh] flex-col gap-3 overflow-y-auto border-t border-slate-200 bg-white p-3 shadow-lg lg:static lg:sticky lg:top-4 lg:z-20 lg:h-[calc(100vh-2rem)] lg:max-h-none lg:overflow-visible lg:border-0 lg:p-0 lg:shadow-none">
             <div className="min-h-0 flex-1">
               <CartPanel
                 items={cart}
@@ -535,8 +603,9 @@ export default function POSPage() {
                 subtotal={subtotal}
                 ppnAmount={ppnAmount}
                 netAmount={netAmount}
-                grandTotal={subtotal}
+                grandTotal={payable}
                 toppingMap={toppingMap}
+                discount={discount}
               />
             </div>
             <button
@@ -605,6 +674,7 @@ export default function POSPage() {
               toppingNames: item.toppings.map((tp) => tp.topping_name),
             })),
             subtotal: t.subtotal,
+            discountAmount: t.discount_amount || 0,
             orderMode: t.order_mode,
             paymentMethod: t.payment_method,
             cashAmount: t.cash_amount,
@@ -624,6 +694,7 @@ export default function POSPage() {
           onClose={closeCustomization}
           onConfirm={addToCart}
           toppings={toppings}
+          menuItems={menuItems}
         />
       )}
 
@@ -631,7 +702,7 @@ export default function POSPage() {
         <CheckoutModal
           isOpen
           onClose={closeCheckout}
-          subtotal={subtotal}
+          subtotal={payable}
           onConfirm={handleCheckoutConfirm}
         />
       )}
@@ -640,6 +711,7 @@ export default function POSPage() {
         <Receipt
           items={receiptData.items}
           subtotal={receiptData.subtotal}
+          discount={receiptData.discount}
           ppnAmount={receiptData.ppnAmount}
           netAmount={receiptData.netAmount}
           grandTotal={receiptData.grandTotal}

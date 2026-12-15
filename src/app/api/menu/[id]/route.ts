@@ -3,6 +3,8 @@ import { cookies } from "next/headers";
 import { verifyToken } from "@/lib/jwt";
 import { ensureInit } from "@/lib/init-db";
 import { dbGet, dbRun } from "@/lib/db";
+import { normalizePromo } from "@/lib/promo";
+import { normalizeLowStockThreshold, normalizeStock } from "@/lib/stock";
 
 export async function PUT(
   req: Request,
@@ -19,11 +21,56 @@ export async function PUT(
 
   try {
     const { id } = await params;
-    const { category_id, name, price_r, price_l, image_url } = await req.json();
+    const {
+      category_id,
+      name,
+      price_r,
+      price_l,
+      image_url,
+      promo_type,
+      stock,
+      low_stock_threshold,
+    } = await req.json();
     await ensureInit();
+
+    const current = await dbGet<{ stock: number | null; is_active: number }>(
+      "SELECT stock, is_active FROM menu_items WHERE id = ?",
+      [id]
+    );
+    if (!current) {
+      return NextResponse.json({ error: "Menu tidak ditemukan" }, { status: 404 });
+    }
+
+    const stockValue =
+      stock === undefined ? current.stock : normalizeStock(stock);
+
+    // Stock 0 turns the menu off. Restocking from 0 turns it back on.
+    let isActive = current.is_active;
+    if (stockValue !== null && stockValue <= 0) {
+      isActive = 0;
+    } else if (
+      current.stock !== null &&
+      current.stock <= 0 &&
+      stockValue !== null &&
+      stockValue > 0
+    ) {
+      isActive = 1;
+    }
+
     await dbRun(
-      "UPDATE menu_items SET category_id = ?, name = ?, price_r = ?, price_l = ?, image_url = ? WHERE id = ?",
-      [category_id, name, price_r, price_l, image_url || null, id]
+      "UPDATE menu_items SET category_id = ?, name = ?, price_r = ?, price_l = ?, image_url = ?, promo_type = ?, stock = ?, low_stock_threshold = ?, is_active = ? WHERE id = ?",
+      [
+        category_id,
+        name,
+        price_r,
+        price_l,
+        image_url || null,
+        normalizePromo(promo_type),
+        stockValue,
+        normalizeLowStockThreshold(low_stock_threshold),
+        isActive,
+        id,
+      ]
     );
     const item = await dbGet("SELECT * FROM menu_items WHERE id = ?", [id]);
     return NextResponse.json(item);

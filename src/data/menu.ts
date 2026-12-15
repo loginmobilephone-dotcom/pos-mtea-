@@ -20,6 +20,9 @@ export interface MenuItem {
   priceR: number;
   priceL: number;
   image?: string;
+  promoType?: import("@/lib/promo").PromoId;
+  stock?: number | null;
+  lowStockThreshold?: number;
 }
 
 export const TOPPINGS: Topping[] = [

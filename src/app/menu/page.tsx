@@ -7,6 +7,8 @@ import Loader from "@/components/ui/Loader";
 import EmptyState from "@/components/ui/EmptyState";
 import Badge from "@/components/ui/Badge";
 import { formatRupiah } from "@/data/menu";
+import { PROMOS, normalizePromo } from "@/lib/promo";
+import { isLowStock, isOutOfStock } from "@/lib/stock";
 
 type MenuItem = {
   id: string;
@@ -17,6 +19,9 @@ type MenuItem = {
   price_r: number;
   price_l: number;
   image_url: string | null;
+  promo_type?: string;
+  stock?: number | null;
+  low_stock_threshold?: number;
   is_active: number;
   created_at: string;
 };
@@ -34,12 +39,15 @@ export default function MenuPage() {
   const [priceR, setPriceR] = useState("");
   const [priceL, setPriceL] = useState("");
   const [imageUrl, setImageUrl] = useState("");
+  const [promoType, setPromoType] = useState<string>("none");
+  const [stock, setStock] = useState("");
+  const [lowStockThreshold, setLowStockThreshold] = useState("5");
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
 
   const loadData = useCallback(async () => {
     const [itemsRes, catsRes] = await Promise.all([
-      fetch("/api/menu"),
+      fetch("/api/menu?includeInactive=1"),
       fetch("/api/categories"),
     ]);
     if (itemsRes.ok) setItems(await itemsRes.json());
@@ -59,6 +67,9 @@ export default function MenuPage() {
     setPriceR("");
     setPriceL("");
     setImageUrl("");
+    setPromoType("none");
+    setStock("");
+    setLowStockThreshold("5");
     setFormOpen(true);
   };
 
@@ -69,6 +80,9 @@ export default function MenuPage() {
     setPriceR(item.price_r != null ? String(item.price_r) : "");
     setPriceL(item.price_l != null ? String(item.price_l) : "");
     setImageUrl(item.image_url || "");
+    setPromoType(normalizePromo(item.promo_type));
+    setStock(item.stock === null || item.stock === undefined ? "" : String(item.stock));
+    setLowStockThreshold(String(item.low_stock_threshold ?? 5));
     setFormOpen(true);
   };
 
@@ -81,6 +95,9 @@ export default function MenuPage() {
       price_r: parseInt(priceR || "0"),
       price_l: parseInt(priceL || "0"),
       image_url: imageUrl,
+      promo_type: promoType,
+      stock: stock === "" ? null : parseInt(stock || "0"),
+      low_stock_threshold: parseInt(lowStockThreshold || "5"),
     });
     try {
       await fetch(editing ? `/api/menu/${editing.id}` : "/api/menu", {
@@ -105,6 +122,14 @@ export default function MenuPage() {
     (i) =>
       i.name.toLowerCase().includes(search.toLowerCase()) ||
       i.category_name.toLowerCase().includes(search.toLowerCase())
+  );
+
+  const tracked = items.filter(
+    (i) => i.stock !== null && i.stock !== undefined
+  );
+  const outOfStockItems = tracked.filter((i) => isOutOfStock(i.stock));
+  const lowStockItems = tracked.filter((i) =>
+    isLowStock(i.stock, i.low_stock_threshold)
   );
 
   return (
@@ -135,6 +160,27 @@ export default function MenuPage() {
         />
       </div>
 
+      {(outOfStockItems.length > 0 || lowStockItems.length > 0) && (
+        <div className="mb-4 space-y-1 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          {outOfStockItems.length > 0 && (
+            <p>
+              <span className="font-semibold">
+                Stok habis ({outOfStockItems.length}):
+              </span>{" "}
+              {outOfStockItems.map((i) => i.name).join(", ")}
+            </p>
+          )}
+          {lowStockItems.length > 0 && (
+            <p>
+              <span className="font-semibold">
+                Stok tipis ({lowStockItems.length}):
+              </span>{" "}
+              {lowStockItems.map((i) => `${i.name} (${i.stock})`).join(", ")}
+            </p>
+          )}
+        </div>
+      )}
+
       <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
         {loading ? (
           <Loader label="Memuat menu..." />
@@ -161,6 +207,7 @@ export default function MenuPage() {
                   <th className="px-4 py-3 font-semibold">Kategori</th>
                   <th className="px-4 py-3 text-right font-semibold">Reguler</th>
                   <th className="px-4 py-3 text-right font-semibold">Large</th>
+                  <th className="px-4 py-3 font-semibold">Stok</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
                   <th className="px-4 py-3 text-right font-semibold">Aksi</th>
                 </tr>
@@ -182,9 +229,21 @@ export default function MenuPage() {
                             "M"
                           )}
                         </div>
-                        <span className="font-semibold text-slate-900">
-                          {item.name}
-                        </span>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-semibold text-slate-900">
+                            {item.name}
+                          </span>
+                          {normalizePromo(item.promo_type) !== "none" && (
+                            <span className="w-fit rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 ring-1 ring-inset ring-amber-600/20">
+                              {PROMOS.find(
+                                (p) => p.id === normalizePromo(item.promo_type)
+                              )?.short}{" "}
+                              {PROMOS.find(
+                                (p) => p.id === normalizePromo(item.promo_type)
+                              )?.label}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </td>
                     <td className="px-4 py-3 text-slate-500">
@@ -195,6 +254,30 @@ export default function MenuPage() {
                     </td>
                     <td className="px-4 py-3 text-right font-medium text-slate-700">
                       {formatRupiah(item.price_l ?? 0)}
+                    </td>
+                    <td className="px-4 py-3">
+                      {item.stock === null || item.stock === undefined ? (
+                        <span className="text-xs text-slate-400">Tidak dilacak</span>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`text-sm font-semibold ${
+                              isOutOfStock(item.stock)
+                                ? "text-red-600"
+                                : isLowStock(item.stock, item.low_stock_threshold)
+                                  ? "text-amber-600"
+                                  : "text-slate-700"
+                            }`}
+                          >
+                            {item.stock}
+                          </span>
+                          {isOutOfStock(item.stock) ? (
+                            <Badge variant="red">Habis</Badge>
+                          ) : isLowStock(item.stock, item.low_stock_threshold) ? (
+                            <Badge variant="amber">Tipis</Badge>
+                          ) : null}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <Badge variant={item.is_active ? "green" : "red"}>
@@ -279,6 +362,25 @@ export default function MenuPage() {
               ))}
             </select>
           </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-slate-700">
+              Promo
+            </label>
+            <select
+              value={promoType}
+              onChange={(e) => setPromoType(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm outline-none transition focus:border-green-700 focus:ring-2 focus:ring-green-700/20"
+            >
+              {PROMOS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] text-slate-400">
+              Promo dihitung otomatis per menu saat bayar.
+            </p>
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1.5 block text-sm font-medium text-slate-700">
@@ -305,6 +407,40 @@ export default function MenuPage() {
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none transition focus:border-green-700 focus:ring-2 focus:ring-green-700/20"
                 placeholder="18000"
               />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                Stok
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={stock}
+                onChange={(e) => setStock(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none transition focus:border-green-700 focus:ring-2 focus:ring-green-700/20"
+                placeholder="Kosong = tidak dilacak"
+              />
+              <p className="mt-1 text-[11px] text-slate-400">
+                Stok 0 membuat menu otomatis nonaktif.
+              </p>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                Batas stok tipis
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={lowStockThreshold}
+                onChange={(e) => setLowStockThreshold(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none transition focus:border-green-700 focus:ring-2 focus:ring-green-700/20"
+                placeholder="5"
+              />
+              <p className="mt-1 text-[11px] text-slate-400">
+                Peringatan muncul saat stok ≤ angka ini.
+              </p>
             </div>
           </div>
            <div>

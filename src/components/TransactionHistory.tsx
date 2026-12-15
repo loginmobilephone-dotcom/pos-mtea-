@@ -24,6 +24,7 @@ type Transaction = {
   id: string;
   items: CartItemType[];
   subtotal: number;
+  discountAmount?: number;
   orderMode: string;
   paymentMethod: string;
   cashAmount: number;
@@ -87,6 +88,11 @@ export default function TransactionHistory({
 
   const total = useMemo(
     () => filtered.reduce((sum, t) => sum + t.subtotal, 0),
+    [filtered]
+  );
+
+  const totalDiscount = useMemo(
+    () => filtered.reduce((sum, t) => sum + (t.discountAmount || 0), 0),
     [filtered]
   );
 
@@ -157,6 +163,11 @@ export default function TransactionHistory({
           </p>
         </div>
         <div className="text-right">
+          {filter === "voided" ? null : (
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Diskon promo: {formatRupiah(totalDiscount)}
+            </p>
+          )}
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             {filtered.length} transaksi
           </p>
@@ -211,6 +222,11 @@ export default function TransactionHistory({
                       <p className="mt-0.5 text-[11px] text-slate-400">
                         👤 {tx.customerName || "-"}
                         {tx.customerPhone ? ` · ${tx.customerPhone}` : ""}
+                      </p>
+                    )}
+                    {(tx.discountAmount || 0) > 0 && (
+                      <p className="mt-0.5 text-[11px] font-medium text-amber-600">
+                        Diskon promo −{formatRupiah(tx.discountAmount || 0)}
                       </p>
                     )}
                   </div>

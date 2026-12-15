@@ -17,6 +17,7 @@ type Transaction = {
   order_mode: string;
   payment_method: string;
   subtotal: number;
+  discount_amount?: number;
   ppn_amount: number;
   net_amount: number;
   grand_total: number;
@@ -62,6 +63,11 @@ export default function LaporanPage() {
   const [itemsSold, setItemsSold] = useState<
     { name: string; qty: number; total: number }[]
   >([]);
+  const [itemVoids, setItemVoids] = useState({
+    count: 0,
+    total: 0,
+    replacementTotal: 0,
+  });
   const [loading, setLoading] = useState(true);
 
   const today =
@@ -93,6 +99,9 @@ export default function LaporanPage() {
           serverTx = data.recentTransactions || [];
           serverVoided = data.voided || { count: 0, totalRevenue: 0 };
           serverItems = data.itemsSold || [];
+          setItemVoids(
+            data.itemVoids || { count: 0, total: 0, replacementTotal: 0 }
+          );
         }
       } catch {}
 
@@ -139,6 +148,10 @@ export default function LaporanPage() {
       (sum, t) => sum + t.grand_total,
       0
     );
+    const totalDiscount = transactions.reduce(
+      (sum, t) => sum + (t.discount_amount || 0),
+      0
+    );
     const totalPPN = transactions.reduce((sum, t) => sum + t.ppn_amount, 0);
     const totalNet = transactions.reduce((sum, t) => sum + t.net_amount, 0);
     const count = transactions.length;
@@ -151,7 +164,14 @@ export default function LaporanPage() {
       paymentBreakdown[t.payment_method].count += 1;
       paymentBreakdown[t.payment_method].total += t.grand_total;
     });
-    return { totalRevenue, totalPPN, totalNet, count, paymentBreakdown };
+    return {
+      totalRevenue,
+      totalDiscount,
+      totalPPN,
+      totalNet,
+      count,
+      paymentBreakdown,
+    };
   }, [transactions]);
 
   const handlePrintReport = () => {
@@ -267,12 +287,19 @@ export default function LaporanPage() {
       ) : (
         <>
           {/* Summary */}
-          <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
             <StatCard
               label="Total Omzet"
               value={formatRupiah(summary.totalRevenue)}
               hint={`${summary.count} transaksi`}
               icon="💰"
+            />
+            <StatCard
+              label="Diskon Promo"
+              value={formatRupiah(summary.totalDiscount)}
+              hint="Potongan promo"
+              icon="🏷️"
+              tone="amber"
             />
             <StatCard
               label="PPN Terkumpul"
@@ -346,6 +373,22 @@ export default function LaporanPage() {
 
               <div className="mt-4 border-t border-slate-100 pt-3">
                 <div className="flex items-center justify-between">
+                  <span className="text-xs text-slate-500">Void item</span>
+                  <span className="text-xs font-semibold text-red-600">
+                    {itemVoids.count} · {formatRupiah(itemVoids.total)}
+                  </span>
+                </div>
+                {itemVoids.replacementTotal > 0 && (
+                  <div className="mt-1 flex items-center justify-between">
+                    <span className="text-xs text-slate-500">
+                      Item pengganti
+                    </span>
+                    <span className="text-xs font-semibold text-green-700">
+                      +{formatRupiah(itemVoids.replacementTotal)}
+                    </span>
+                  </div>
+                )}
+                <div className="mt-1 flex items-center justify-between">
                   <span className="text-xs text-slate-500">
                     Transaksi dibatalkan
                   </span>
@@ -364,13 +407,21 @@ export default function LaporanPage() {
                   {summary.count} transaksi
                 </span>
               </div>
-              <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
+              <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
                 <div>
                   <p className="text-[11px] uppercase tracking-wider text-emerald-200/70">
                     Omzet
                   </p>
                   <p className="mt-1 text-xl font-bold">
                     {formatRupiah(summary.totalRevenue)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] uppercase tracking-wider text-emerald-200/70">
+                    Diskon Promo
+                  </p>
+                  <p className="mt-1 text-xl font-bold">
+                    {formatRupiah(summary.totalDiscount)}
                   </p>
                 </div>
                 <div>
@@ -489,6 +540,12 @@ export default function LaporanPage() {
                       <th className="px-4 py-2.5 font-semibold">Kasir</th>
                       <th className="px-4 py-2.5 font-semibold">Metode</th>
                       <th className="px-4 py-2.5 text-right font-semibold">
+                        Subtotal
+                      </th>
+                      <th className="px-4 py-2.5 text-right font-semibold">
+                        Diskon
+                      </th>
+                      <th className="px-4 py-2.5 text-right font-semibold">
                         Total
                       </th>
                       <th className="px-4 py-2.5 text-right font-semibold">
@@ -518,6 +575,20 @@ export default function LaporanPage() {
                           </td>
                           <td className="px-4 py-2.5 text-xs text-slate-600">
                             {tx.order_mode} · {tx.payment_method}
+                          </td>
+                          <td className="px-4 py-2.5 text-right text-slate-600">
+                            {formatRupiah(tx.subtotal)}
+                          </td>
+                          <td
+                            className={`px-4 py-2.5 text-right ${
+                              (tx.discount_amount || 0) > 0
+                                ? "font-medium text-amber-600"
+                                : "text-slate-400"
+                            }`}
+                          >
+                            {(tx.discount_amount || 0) > 0
+                              ? `−${formatRupiah(tx.discount_amount || 0)}`
+                              : "—"}
                           </td>
                           <td className="px-4 py-2.5 text-right font-semibold text-slate-900">
                             {formatRupiah(tx.grand_total)}

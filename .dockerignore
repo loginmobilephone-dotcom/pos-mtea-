@@ -10,6 +10,7 @@ node_modules
 npm-debug.log
 
 .next
+.next-build
 
 Dockerfile
 .dockerignore
@@ -30,3 +31,9 @@ netlify.toml
 
 .github
 .wrangler
+
+# agent skill folders (not needed at runtime)
+.agents
+.claude
+.freebuff
+agent
